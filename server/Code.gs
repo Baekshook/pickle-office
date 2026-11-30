@@ -1,4 +1,4 @@
-/** 은찬·차니 합동 비서실 — 무료 JSON 저장 웹앢 (v2)
+/** 은찬·차니 합동 비서실 — 무료 JSON 저장 웹앱 (v2)
  *  GET  ?op=get                       → {ok, state}
  *  GET  ?op=patch&path=a/b&v=<json>   → 경로에 값 저장
  *  GET  ?op=del&path=a/b              → 경로 삭제
