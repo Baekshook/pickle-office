@@ -1,13 +1,12 @@
 /* ============================================================
-   Firebase Realtime Database 주소
+   실시간 저장소 설정
    ------------------------------------------------------------
-   아래 따옴표 안에 databaseURL 을 넣으면, 이 페이지를 여는
-   모든 사람(은찬·차니, 두 비서)이 같은 데이터를 실시간으로 봅니다.
+   PICKLE_API : 무료 JSON 저장소(Google Apps Script 웹 앱) 주소.
+                이 주소를 아는 사람은 누구나 읽고 쓸 수 있습니다.
+                비워 두면 페이지는 "데모 모드"(브라우저 저장)로 동작합니다.
 
-   예)  window.PICKLE_DB_URL = "https://pickle-office-default-rtdb.firebaseio.com";
-        window.PICKLE_DB_URL = "https://pickle-office-default-rtdb.asia-southeast1.firebasedatabase.app";
-
-   비워 두면 페이지는 "데모 모드"로 동작합니다(브라우저에만 저장).
-   페이지 우상단 상태 배지를 눌러 화면에서 직접 넣을 수도 있어요.
+   PICKLE_DB_URL : (고급·선택) Firebase Realtime Database 주소.
+                적혀 있으면 Apps Script 대신 Firebase를 씁니다.
 ============================================================ */
+window.PICKLE_API = "https://script.google.com/macros/s/AKfycbyA6WG3YX5KtQcIQA3uMnIFnGouu7MCiuY7EBP2EsfZ-GcIc68oQXFSM2WTfd2QezP2/exec";
 window.PICKLE_DB_URL = "";

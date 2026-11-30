@@ -7,6 +7,7 @@
 /* ------------------------------------------------------------
    0. 설정
 ------------------------------------------------------------ */
+const API_KEY = 'pickle-office-api-v1';
 const DB_URL_KEY = 'pickle-office-dburl-v1';
 const ME_KEY = 'pickle-office-me-v1';
 const LS_KEY = 'pickle-office-state-v1';
@@ -173,7 +174,97 @@ function seedPayload(){
   return { office: clone, meta: { createdAt: stamp, version: 1 } };
 }
 
-/* --- Firebase 백엔드 --------------------------------------- */
+/* --- Apps Script API 백엔드 (기본 실시간 저장소) ------------ */
+const api = {
+  base: '',
+  async get(){
+    const r = await fetch(this.base + '?op=get&_=' + Date.now(), { cache:'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'get 실패');
+    return j.state || {};
+  },
+  async patch(path, value){
+    const u = this.base + '?op=patch&path=' + encodeURIComponent(path) +
+              '&v=' + encodeURIComponent(JSON.stringify(value)) + '&_=' + Date.now();
+    const r = await fetch(u, { cache:'no-store' });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'patch 실패');
+    return true;
+  },
+  async del(path){
+    const u = this.base + '?op=del&path=' + encodeURIComponent(path) + '&_=' + Date.now();
+    const r = await fetch(u, { cache:'no-store' });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'del 실패');
+    return true;
+  }
+};
+
+let opQueue = [], flushing = false, pollTimer = null, lastSync = '';
+
+function queueOp(op){
+  op.retry = op.retry || 0;
+  opQueue.push(op);
+  flushOps();
+}
+async function flushOps(){
+  if (flushing) return;
+  flushing = true;
+  try {
+    while (opQueue.length){
+      const op = opQueue[0];
+      try {
+        if (op.del) await api.del(op.path);
+        else await api.patch(op.path, op.value);
+        opQueue.shift();
+      } catch (e){
+        console.warn('[api] 쓰기 실패', e);
+        op.retry++;
+        if (op.retry >= 3){ opQueue.shift(); toast('저장에 실패했어요 · 연결을 확인해 주세요'); }
+        else await new Promise(r=>setTimeout(r, 1500));
+      }
+    }
+  } finally {
+    flushing = false;
+    if (!opQueue.length) setTimeout(pollOnce, 500);
+  }
+}
+async function pollOnce(){
+  if (store.mode !== 'api') return;
+  if (flushing || opQueue.length) return;
+  try {
+    const st = await api.get();
+    const s = JSON.stringify(st || {});
+    if (s !== lastSync){
+      lastSync = s;
+      store.data = st || {};
+      saveLocal();
+      emitAll();
+    }
+  } catch (e){ /* 다음 주기에 재시도 */ }
+}
+function startPolling(){
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(()=>{ if (document.visibilityState === 'visible') pollOnce(); }, 4000);
+  document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'visible') pollOnce(); });
+}
+function remoteEmpty(st){
+  return !st || !st.office || !st.office.agents || Object.keys(st.office.agents).length === 0;
+}
+async function seedRemote(){
+  const payload = seedPayload().office;
+  const jobs = [];
+  ['agents','tasks','messages','limits','memos'].forEach(coll=>{
+    Object.entries(payload[coll] || {}).forEach(([k,v])=>jobs.push(['office/' + coll + '/' + k, v]));
+  });
+  for (const [p, v] of jobs){
+    try { await api.patch(p, v); } catch (e){ console.warn('[seed]', p, e); }
+  }
+  try { await api.patch('meta', { createdAt: nowISO(), version: 1 }); } catch (e){}
+}
+
+/* --- Firebase 백엔드 (선택) --------------------------------- */
 const FB_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 
 async function connectFirebase(url){
@@ -208,21 +299,26 @@ async function connectFirebase(url){
 async function dbSet(path, value){
   if (store.mode === 'firebase') return store.fb.set(path, value);
   localSet(path, value);
+  if (store.mode === 'api') queueOp({ path, value });
 }
 async function dbUpdate(path, obj){
   if (store.mode === 'firebase') return store.fb.update(path, obj);
   const cur = pathGet(store.data, path) || {};
-  localSet(path, { ...cur, ...obj });
+  const next = { ...cur, ...obj };
+  localSet(path, next);
+  if (store.mode === 'api') queueOp({ path, value: next });
 }
 async function dbRemove(path){
   if (store.mode === 'firebase') return store.fb.set(path, null);
   localSet(path, null);
+  if (store.mode === 'api') queueOp({ path, del: true });
 }
 async function dbPush(path, value){
   if (store.mode === 'firebase') return store.fb.push(path, value);
   const key = uid('k');
   const cur = pathGet(store.data, path) || {};
   localSet(path, { ...cur, [key]: value });
+  if (store.mode === 'api') queueOp({ path: path + '/' + key, value });
   return key;
 }
 async function dbGet(path){
@@ -248,6 +344,17 @@ function isValidDbUrl(u){
   return /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.(firebaseio\.com|firebasedatabase\.app)$/i.test(normUrl(u));
 }
 
+function apiBase(){
+  const fromFile = (window.PICKLE_API || '').trim();
+  const fromLS   = (localStorage.getItem(API_KEY) || '').trim();
+  return fromLS || fromFile;
+}
+function normApi(u){
+  let s = (u || '').trim();
+  if (!s) return '';
+  return s.replace(/\/+$/, '');
+}
+
 function setStatus(kind, text){
   const badge = $('#statusBadge');
   const dot = $('#statusDot');
@@ -260,8 +367,7 @@ function setStatus(kind, text){
   const chip = $('#chipMode');
   const foot = $('#footMode');
   const modeText = kind === 'live' ? '실시간 연결' : kind === 'connecting' ? '연결 중…' : '데모 모드';
-  chip.textContent = kind === 'live' ? '🔗 실시간 연결' : kind === 'connecting' ? '⏳ 연결 중' : '데모 모드 (기기 저장)';
-  foot.textContent = modeText;
+  chip.textContent = kind === 'live' ? '🔗 실시간 연결' : kind === 'connecting' ? '⏳ 연결 중' : '데모 모드 (기기 저장)';  foot.textContent = modeText;
 }
 
 function onDbError(err){
@@ -285,8 +391,29 @@ async function boot(){
     saveLocal();
   }
 
-  const url = normUrl(dbUrl());
-  if (url && isValidDbUrl(url)) {
+  const base = normApi(apiBase());
+  const url  = normUrl(dbUrl());
+  const apiReady = /^https:\/\//.test(base) && /\/exec$/.test(base);
+
+  if (apiReady) {
+    setStatus('connecting', '연결 중…');
+    try {
+      api.base = base;
+      let st = await api.get();
+      if (remoteEmpty(st)) { await seedRemote(); st = await api.get(); }
+      store.mode = 'api';
+      store.data = st || {};
+      lastSync = JSON.stringify(store.data);
+      saveLocal();
+      setStatus('live', '실시간 연결');
+      startPolling();
+    } catch (e) {
+      console.error(e);
+      store.mode = 'local';
+      setStatus('local', '데모 모드');
+      toast('실시간 저장소에 연결하지 못했어요 · 데모 모드로 시작합니다');
+    }
+  } else if (url && isValidDbUrl(url)) {
     setStatus('connecting', '연결 중…');
     try {
       store.fb = await connectFirebase(url);
@@ -311,7 +438,7 @@ async function boot(){
   initMapView();
   subscribeAll();
 
-  if (store.mode !== 'firebase'){
+  if (store.mode === 'local'){
     setTimeout(()=>toast('데모 모드예요 · 우상단 배지에서 실시간 연결을 켤 수 있어요'), 900);
   }
 }
@@ -904,76 +1031,87 @@ function openMemoModal(memoId){
 
 /* --- 실시간 연결 설정 --- */
 function openSetupModal(){
-  const live = store.mode === 'firebase';
-  const current = dbUrl();
-  const restBase = normUrl(current) || 'https://<여기에-DB주소>';
+  const mode = store.mode;
+  const live = mode === 'api' || mode === 'firebase';
+  const currentApi = apiBase();
+  const currentFb = dbUrl();
+  const base = currentApi || 'https://script.google.com/macros/s/…/exec';
   openModal({
     title: '🔗 실시간 연결 설정',
     body: `
       <div class="setup-status ${live?'':'local'}">
         <i class="dot ${live?'dot-on dot-live':''}" style="${live?'':'background:#C9922F'}"></i>
-        ${live ? '실시간 연결됨 · Firebase Realtime Database' : '데모 모드 · 이 기기에만 저장하고 있어요'}
+        ${mode === 'api' ? '실시간 연결됨 · 무료 JSON 저장소(Google Apps Script)' :
+          mode === 'firebase' ? '실시간 연결됨 · Firebase Realtime Database' :
+          '데모 모드 · 이 기기에만 저장하고 있어요'}
       </div>
 
-      ${live ? '' : `
+      ${live ? `
       <div class="setup-note">
-        <b>지금은 데모 모드예요.</b> 이 기기(브라우저)에만 저장돼서 은찬 님과 차니 님이 서로의 화면을 볼 수 없어요.
-        아래에 <b>Firebase Realtime Database 주소</b>만 넣으면 두 사람 화면이 바로 실시간으로 이어집니다.
-        <ol>
-          <li><a class="link-btn" href="https://console.firebase.google.com/" target="_blank" rel="noopener">Firebase 콘솔</a>에서 새 프로젝트 만들기 (무료 Spark 플랜)</li>
-          <li>왼쪽 메뉴 <b>빌드 → Realtime Database → 데이터베이스 만들기</b> → 위치 <b>asia-southeast1</b></li>
-          <li>규칙을 <b>테스트 모드</b>로 시작 (30일) 하거나 아래 공개 규칙으로 바꾸기</li>
-          <li>상단에 나오는 <b>databaseURL</b> 복사 → 아래에 붙여 넣기</li>
-        </ol>
-      </div>
-      <div class="field">
-        <label>Firebase databaseURL</label>
-        <input id="dbUrlInput" type="url" value="${esc(current)}" placeholder="https://pickle-office-default-rtdb.firebaseio.com" />
-        <span class="hint">형식: <code>https://프로젝트ID-default-rtdb.firebaseio.com</code> 또는 <code>…​.firebasedatabase.app</code></span>
+        <b>두 사람 화면이 같은 데이터를 봐요.</b> 변경은 4초 안에 서로에게 반영됩니다.
+        아래 주소를 바꾸면 다른 저장소로 옮길 수 있어요.
+      </div>` : `
+      <div class="setup-note">
+        <b>지금은 데모 모드예요.</b> 이 브라우저에만 저장돼서 은찬 님과 차니 님이 서로의 화면을 볼 수 없어요.
+        아래에 실시간 저장소 주소를 넣으면 바로 이어집니다.
       </div>`}
 
-      <div class="hint" style="margin-bottom:6px"><b>Realtime Database 규칙 (공개 · 테스트용)</b></div>
-      <div class="code-block">{
-  "rules": {
-    "office": { ".read": true, ".write": true },
-    "meta":   { ".read": true, ".write": true }
-  }
-}</div>
+      <div class="field">
+        <label>실시간 저장소 주소 (Apps Script 웹 앱)</label>
+        <input id="apiUrlInput" type="url" value="${esc(currentApi)}" placeholder="https://script.google.com/macros/s/…/exec" />
+        <span class="hint">기본값은 비서실 전용 저장소예요. 비워 두면 데모 모드로 돌아갑니다.</span>
+      </div>
 
-      <div class="hint" style="margin-bottom:6px"><b>비서(오이·오이2)용 REST API</b> — 주소만 바꿔서 curl로 읽고 쓰기</div>
-      <div class="code-block"># 읽기
-curl "${restBase}/office/agents.json"
-curl "${restBase}/office/tasks.json"
+      <div class="field">
+        <label>Firebase databaseURL (고급 · 선택)</label>
+        <input id="dbUrlInput" type="url" value="${esc(currentFb)}" placeholder="https://프로젝트-default-rtdb.firebaseio.com" />
+        <span class="hint">적혀 있으면 Apps Script 대신 Firebase를 씁니다.</span>
+      </div>
 
-# 쓰기 (PATCH = 일부만 수정)
-curl -X PATCH "${restBase}/office/agents/oi.json" \\
-  -d '{"room":"작업실","doing":"메일 정리","online":true}'
+      <div class="hint" style="margin-bottom:6px"><b>비서(오이·오이2)용 명령</b> — 주소만 바꿔서 그대로 쓰면 돼요</div>
+      <div class="code-block"># 전체 읽기
+curl -sL "${base}?op=get"
 
-# 추가 (POST = 키 자동 생성)
-curl -X POST "${restBase}/office/messages.json" \\
-  -d '{"role":"오이","text":"보고 완료","ts":"2026-12-01T09:00:00Z"}'</div>
+# 한 항목 쓰기 (PATCH)
+curl -sL --get "${base}" \\
+  --data-urlencode "op=patch" \\
+  --data-urlencode "path=office/agents/oi" \\
+  --data-urlencode 'v={"name":"오이","room":"작업실","online":true,"doing":"메일 정리"}'
 
-      <div class="hint">경로: <code>/office/agents</code> · <code>/office/tasks</code> · <code>/office/messages</code> · <code>/office/limits</code> · <code>/office/memos</code></div>`,
+# 메시지 남기기
+curl -sL --get "${base}" \\
+  --data-urlencode "op=patch" \\
+  --data-urlencode "path=office/messages/m$(date +%s)" \\
+  --data-urlencode "v={\\"role\\":\\"오이2\\",\\"text\\":\\"보고 완료\\",\\"ts\\":\\"$(date -u +%FT%TZ)\\"}"
+
+# 삭제
+curl -sL --get "${base}" \\
+  --data-urlencode "op=del" \\
+  --data-urlencode "path=office/tasks/t1"</div>
+
+      <div class="hint">경로: <code>office/agents</code> · <code>office/tasks</code> · <code>office/messages</code> · <code>office/limits</code> · <code>office/memos</code></div>`,
     foot: live
       ? `<button class="btn-soft" data-x="close" type="button">닫기</button>
-         <button class="btn-soft btn-danger" data-x="off" type="button">연결 해제</button>`
+         <button class="btn-soft btn-danger" data-x="off" type="button">연결 해제(데모)</button>`
       : `<button class="btn-soft" data-x="close" type="button">닫기</button>
-         <button class="btn-primary" data-x="save" type="button">연결하기</button>`,
+         <button class="btn-primary" data-x="save" type="button">저장하고 연결</button>`,
     onMount(){
       const close = $('[data-x="close"]'); if (close) close.onclick = closeModal;
       const save = $('[data-x="save"]');
       if (save) save.onclick = async ()=>{
-        const raw = $('#dbUrlInput').value.trim();
-        if (!raw){ toast('주소를 입력해 주세요'); return; }
-        const url = normUrl(raw);
-        if (!isValidDbUrl(url)){ toast('Firebase Realtime Database 주소 형식이 아니에요'); return; }
-        localStorage.setItem(DB_URL_KEY, url);
+        const apiVal = normApi($('#apiUrlInput').value);
+        const fbVal  = normUrl($('#dbUrlInput').value);
+        if (apiVal && !/^https:\/\//.test(apiVal)){ toast('주소는 https:// 로 시작해야 해요'); return; }
+        if (fbVal && !isValidDbUrl(fbVal)){ toast('Firebase 주소 형식이 아니에요'); return; }
+        localStorage.setItem(API_KEY, apiVal);
+        localStorage.setItem(DB_URL_KEY, fbVal);
         closeModal();
         toast('연결하는 중…');
-        await reconnect(url);
+        await reconnect({ api: apiVal, fb: fbVal });
       };
       const off = $('[data-x="off"]');
       if (off) off.onclick = ()=>{
+        localStorage.setItem(API_KEY, '');
         localStorage.setItem(DB_URL_KEY, '');
         closeModal();
         location.reload();
@@ -993,20 +1131,39 @@ async function ensureRemoteData(){
   return { uploaded:true };
 }
 
-async function reconnect(url){
+async function reconnect({ api: apiVal, fb: fbVal }){
   try {
     setStatus('connecting', '연결 중…');
-    store.fb = await connectFirebase(url);
-    store.mode = 'firebase';
-    const { uploaded } = await ensureRemoteData();
-    setStatus('live', '실시간 연결');
-    // 모든 경로 다시 구독
-    store.subs.forEach((_, path)=> store.fb.watch(path, v=>emit(path, v), onDbError));
-    toast(uploaded ? '실시간 연결 완료 · 기본 데이터를 넣었어요 🎉' : '실시간 연결 완료 🎉');
+    if (apiVal){
+      api.base = apiVal;
+      let st = await api.get();
+      if (remoteEmpty(st)) { await seedRemote(); st = await api.get(); }
+      store.mode = 'api';
+      store.fb = null;
+      store.data = st || {};
+      lastSync = JSON.stringify(store.data);
+      saveLocal();
+      setStatus('live', '실시간 연결');
+      startPolling();
+      emitAll();
+      toast('실시간 연결 완료 🎉');
+      return;
+    }
+    if (fbVal){
+      store.fb = await connectFirebase(fbVal);
+      store.mode = 'firebase';
+      const { uploaded } = await ensureRemoteData();
+      setStatus('live', '실시간 연결');
+      store.subs.forEach((_, path)=> store.fb.watch(path, v=>emit(path, v), onDbError));
+      toast(uploaded ? '실시간 연결 완료 · 기본 데이터를 넣었어요 🎉' : '실시간 연결 완료 🎉');
+      return;
+    }
+    store.mode = 'local';
+    setStatus('local', '데모 모드');
+    toast('데모 모드로 전환했어요');
   } catch(e){
     console.error(e);
     store.mode = 'local';
-    store.fb = null;
     setStatus('local', '데모 모드');
     toast('연결 실패 · ' + String(e.message || e).slice(0,60));
   }
