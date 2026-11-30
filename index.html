@@ -6,6 +6,10 @@
 <title>은찬·차니 합동 비서실</title>
 <meta name="description" content="은찬·차니 합동 비서실 — 두 사람과 두 비서(오이·오이2)가 함께 쓰는 실시간 오피스 대시보드" />
 <meta name="theme-color" content="#FBF6EE" />
+<meta property="og:title" content="은찬·차니 합동 비서실" />
+<meta property="og:description" content="두 사람과 두 비서가 함께 쓰는 실시간 오피스 대시보드" />
+<meta property="og:image" content="assets/office-clay.png" />
+<meta property="og:type" content="website" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%91%91%3C/text%3E%3C/svg%3E" />
 <link rel="stylesheet" href="assets/styles.css" />
 </head>
@@ -71,7 +75,10 @@
     <!-- 클레이 뷰 -->
     <div class="officemap clay active" id="clayView">
       <div class="clay-stage" id="clayStage">
-        <img class="clay-img" src="assets/office-clay.png" alt="클레이로 만든 비서실 오피스 전경" />
+        <picture>
+          <source srcset="assets/office-clay.jpg" type="image/jpeg" />
+          <img class="clay-img" src="assets/office-clay.png" alt="클레이로 만든 비서실 오피스 전경" />
+        </picture>
         <!-- 방 배지 / 캐릭터는 JS가 그립니다 -->
       </div>
       <p class="map-hint">👆 방 배지나 캐릭터를 눌러 보세요</p>

@@ -16,13 +16,13 @@ const MOTION_KEY = 'pickle-office-motion-v1';
 /* 오피스 맵 방 정의 — x/y 는 클레이 이미지 위 백분율 좌표 */
 const ROOMS = [
   { id:'meeting', name:'대회의실', emoji:'🏛️', tab:'meeting', desc:'둘이 마주 앉아 이야기하는 큰 테이블',
-    x:19, y:43, slots:[[12.5,53],[26,56]] },
+    x:24, y:41, slots:[[14.5,52],[30.5,54]] },
   { id:'command', name:'지휘실', emoji:'🎯', tab:'agents', desc:'비서가 하루 계획을 잡는 대표 책상',
-    x:58, y:22.5, slots:[[48.5,31],[64,34.5]] },
+    x:54, y:20.5, slots:[[45,28.5],[58.5,30]] },
   { id:'work', name:'작업실', emoji:'💻', tab:'tasks', desc:'작업 카드를 굴리는 책상 자리',
-    x:47, y:57, slots:[[35,64],[55.5,68.5],[68,62]] },
+    x:50, y:49.5, slots:[[39,58],[57.5,60.5],[69,52]] },
   { id:'lounge', name:'라운지', emoji:'☕', tab:'memos', desc:'잠깐 쉬어가는 소파 자리',
-    x:71, y:79, slots:[[62,70.5],[81,74]] },
+    x:66, y:71, slots:[[59.5,62],[75,64.5]] },
 ];
 const ROOM_NAMES = ROOMS.map(r=>r.name);
 
@@ -280,10 +280,8 @@ async function boot(){
   window.addEventListener('storage', e=>{ if (e.key === LS_KEY){ loadLocal(); emitAll(); } });
 
   // 데모 씨앗
-  const localOffice = pathGet(store.data, 'office');
   if (needsSeed(store.data)) {
-    const payload = seedPayload();
-    store.data = payload;
+    store.data = seedPayload();
     saveLocal();
   }
 
@@ -294,19 +292,9 @@ async function boot(){
       store.fb = await connectFirebase(url);
       store.mode = 'firebase';
 
-      // 서버가 비어 있으면 씨앗을 올린다
-      let remote = null;
-      try { remote = await store.fb.get('office'); } catch(e){ throw e; }
-      if (!remote || !remote.agents || Object.keys(remote.agents).length === 0){
-        const payload = seedPayload();
-        await store.fb.set('office', payload.office);
-        await store.fb.set('meta', payload.meta);
-      }
-      // 로컬에만 있던 데이터가 있으면 서버 기준으로 감
+      const { uploaded } = await ensureRemoteData();
       setStatus('live', '실시간 연결');
-      if (localOffice && Object.keys(localOffice.agents || {}).length && !remote) {
-        toast('로컬 데이터를 서버로 올렸어요');
-      }
+      if (uploaded) toast('이 기기의 데이터를 서버에 올렸어요');
     } catch (e) {
       console.error(e);
       store.mode = 'local';
@@ -322,6 +310,10 @@ async function boot(){
   wireStaticUI();
   initMapView();
   subscribeAll();
+
+  if (store.mode !== 'firebase'){
+    setTimeout(()=>toast('데모 모드예요 · 우상단 배지에서 실시간 연결을 켤 수 있어요'), 900);
+  }
 }
 
 /* ------------------------------------------------------------
@@ -329,10 +321,22 @@ async function boot(){
 ------------------------------------------------------------ */
 const S = { agents:{}, tasks:{}, messages:{}, limits:{}, memos:{}, me:'은찬', view:'clay', motion:true, tab:'map' };
 
+let lastMsgKey = null;
 function subscribeAll(){
   subscribe('office/agents', v=>{ S.agents = v || {}; renderMap(); renderAgents(); renderHeroStats(); });
   subscribe('office/tasks', v=>{ S.tasks = v || {}; renderTasks(); });
-  subscribe('office/messages', v=>{ S.messages = v || {}; renderChat(v || {}); });
+  subscribe('office/messages', v=>{
+    S.messages = v || {};
+    renderChat(S.messages);
+    const arr = msgArray(S.messages);
+    const last = arr[arr.length - 1];
+    if (last && lastMsgKey && last.id !== lastMsgKey && S.tab !== 'meeting' && last.role !== S.me){
+      unread++;
+      updateMsgBadge();
+      toast(`${last.role}: ${String(last.text || '').slice(0, 26)}`);
+    }
+    if (last) lastMsgKey = last.id;
+  });
   subscribe('office/limits', v=>{ S.limits = v || {}; renderLimits(); });
   subscribe('office/memos', v=>{ S.memos = v || {}; renderMemos(); });
 }
@@ -419,7 +423,7 @@ function renderMap(){
       el.style.top  = (slot[1] + (i >= room.slots.length ? 6 : 0)) + '%';
       el.innerHTML = `
         <button class="char-btn" type="button" title="${esc(a.name)} · ${esc(room.name)}">
-          <span class="char-body ${a.kind}">${esc(a.emoji || 'ㅇ')}<i class="char-dot ${a.online?'on':''}"></i></span>
+          <span class="char-body ${a.kind || 'agent'}">${esc(a.emoji || 'ㅇ')}<i class="char-dot ${a.online?'on':''}"></i></span>
           <span class="char-name">${esc(a.name)}</span>
         </button>`;
       el.querySelector('button').addEventListener('click', ()=>openAgentModal(a.id));
@@ -523,7 +527,13 @@ function scrollChatToEnd(){
   const box = $('#chat');
   if (box) box.scrollTop = box.scrollHeight;
 }
-function clearUnread(){ unread = 0; const b = $('#msgBadge'); b.hidden = true; b.textContent = '0'; }
+function clearUnread(){ unread = 0; updateMsgBadge(); }
+function updateMsgBadge(){
+  const b = $('#msgBadge');
+  if (!b) return;
+  b.hidden = unread <= 0;
+  b.textContent = unread > 99 ? '99+' : String(unread);
+}
 
 async function sendMessage(text){
   text = text.trim();
@@ -593,7 +603,7 @@ function renderAgents(){
   grid.innerHTML = list.map(a=>`
     <div class="agent-card ${a.online?'':'offline'}" data-id="${esc(a.id)}">
       <div class="ac-top">
-        <div class="ac-av ${esc(a.kind)}">${esc(a.emoji||'ㅇ')}</div>
+        <div class="ac-av ${esc(a.kind || 'agent')}">${esc(a.emoji||'ㅇ')}</div>
         <div class="ac-who">
           <div class="ac-name">${esc(a.name)}</div>
           <div class="ac-owner">${esc(a.owner||'')} 비서</div>
@@ -609,6 +619,7 @@ function renderAgents(){
     </div>`).join('');
 }
 function roomEmoji(name){ const r = ROOMS.find(x=>x.name === name); return r ? r.emoji : '📍'; }
+function kindOf(name){ return name === '오이' ? 'oi' : name === '오이2' ? 'oi2' : 'agent'; }
 
 /* ------------------------------------------------------------
    10. AI한도
@@ -628,7 +639,7 @@ function renderLimits(){
     const cls = pct >= 85 ? 'low' : pct >= 60 ? 'warn' : '';
     return `<div class="limit-card" data-id="${esc(id)}">
       <div class="lc-top">
-        <div class="ac-av ${esc(l.agent)}" style="width:34px;height:34px;flex-basis:34px;font-size:14px">${esc(l.agent)}</div>
+        <div class="ac-av ${kindOf(l.agent)}" style="width:34px;height:34px;flex-basis:34px;font-size:14px">${esc(l.agent)}</div>
         <span class="lc-name">${esc(l.agent)}</span>
         <span class="lc-owner">${pct}% 사용</span>
       </div>
@@ -722,7 +733,7 @@ function openRoomModal(roomId){
       <div class="room-mem-list">
         ${mem.length ? mem.map(a=>`
           <div class="room-mem">
-            <div class="room-mem-av ${esc(a.kind)}">${esc(a.emoji||'ㅇ')}</div>
+            <div class="room-mem-av ${esc(a.kind || 'agent')}">${esc(a.emoji||'ㅇ')}</div>
             <div>
               <div class="room-mem-name">${esc(a.name)}</div>
               <div class="room-mem-doing">${esc(a.doing||'대기 중')}</div>
@@ -924,7 +935,8 @@ function openSetupModal(){
       <div class="hint" style="margin-bottom:6px"><b>Realtime Database 규칙 (공개 · 테스트용)</b></div>
       <div class="code-block">{
   "rules": {
-    "office": { ".read": true, ".write": true }
+    "office": { ".read": true, ".write": true },
+    "meta":   { ".read": true, ".write": true }
   }
 }</div>
 
@@ -970,23 +982,27 @@ curl -X POST "${restBase}/office/messages.json" \\
   });
 }
 
+async function ensureRemoteData(){
+  const remote = await store.fb.get('office');
+  if (remote && remote.agents && Object.keys(remote.agents).length) return { uploaded:false };
+  const local = pathGet(store.data, 'office');
+  const source = (local && local.agents && Object.keys(local.agents).length)
+    ? JSON.parse(JSON.stringify(local)) : seedPayload().office;
+  await store.fb.set('office', source);
+  try { await store.fb.set('meta', { createdAt: nowISO(), version: 1 }); } catch(e){ /* 규칙에 meta가 없으면 건너뜀 */ }
+  return { uploaded:true };
+}
+
 async function reconnect(url){
   try {
     setStatus('connecting', '연결 중…');
     store.fb = await connectFirebase(url);
     store.mode = 'firebase';
-    const remote = await store.fb.get('office');
-    if (!remote || !remote.agents || !Object.keys(remote.agents).length){
-      const payload = seedPayload();
-      await store.fb.set('office', payload.office);
-      await store.fb.set('meta', payload.meta);
-      toast('새 데이터베이스에 기본 데이터를 넣었어요');
-    }
-    S.subsDone = false;
+    const { uploaded } = await ensureRemoteData();
     setStatus('live', '실시간 연결');
     // 모든 경로 다시 구독
     store.subs.forEach((_, path)=> store.fb.watch(path, v=>emit(path, v), onDbError));
-    toast('실시간 연결 완료 🎉');
+    toast(uploaded ? '실시간 연결 완료 · 기본 데이터를 넣었어요 🎉' : '실시간 연결 완료 🎉');
   } catch(e){
     console.error(e);
     store.mode = 'local';

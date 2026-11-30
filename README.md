@@ -31,7 +31,8 @@
 2. 왼쪽 **빌드 → Realtime Database → 데이터베이스 만들기** → 위치 `asia-southeast1`
 3. 보안 규칙 (테스트용 공개 규칙):
    ```json
-   { "rules": { "office": { ".read": true, ".write": true } } }
+   { "rules": { "office": { ".read": true, ".write": true },
+                "meta":   { ".read": true, ".write": true } } }
    ```
 4. 프로젝트 설정 화면의 **databaseURL** 을 복사
    (`https://프로젝트ID-default-rtdb.asia-southeast1.firebasedatabase.app` 형태)

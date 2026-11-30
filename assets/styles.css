@@ -238,6 +238,7 @@ b{font-weight:700}
   line-height:0;
 }
 .clay-img{width:100%;height:auto;display:block;user-select:none;-webkit-user-drag:none}
+.clay-stage picture{display:block;line-height:0}
 .clay-stage::after{
   content:"";position:absolute;inset:0;pointer-events:none;
   box-shadow:inset 0 0 60px rgba(122,84,50,.10);
