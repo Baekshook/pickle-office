@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>은찬·차니 합동 비서실</title>
+<meta name="description" content="은찬·차니 합동 비서실 — 두 사람과 두 비서(오이·오이2)가 함께 쓰는 실시간 오피스 대시보드" />
+<meta name="theme-color" content="#FBF6EE" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%91%91%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="assets/styles.css" />
+</head>
+<body>
+
+<!-- ================= 헤더 ================= -->
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-crown" aria-hidden="true">👑</div>
+      <div class="brand-text">
+        <h1>은찬·차니 합동 비서실</h1>
+        <p class="brand-sub"><i class="dot dot-on"></i> 은찬 · 차니 전용</p>
+      </div>
+    </div>
+
+    <button class="status-badge" id="statusBadge" type="button" title="실시간 연결 상태 · 눌러서 설정">
+      <i class="dot" id="statusDot"></i>
+      <span id="statusText">연결 확인 중</span>
+    </button>
+  </div>
+</header>
+
+<!-- ================= 탭 ================= -->
+<nav class="tabs" aria-label="비서실 메뉴">
+  <div class="tabs-inner">
+    <button class="tab active" data-tab="map"><span class="tab-ico">🗺️</span><span class="tab-label">오피스 맵</span></button>
+    <button class="tab" data-tab="meeting"><span class="tab-ico">💬</span><span class="tab-label">회의실</span><span class="tab-badge" id="msgBadge" hidden>0</span></button>
+    <button class="tab" data-tab="tasks"><span class="tab-ico">📋</span><span class="tab-label">작업실</span></button>
+    <button class="tab" data-tab="agents"><span class="tab-ico">📊</span><span class="tab-label">비서현황</span></button>
+    <button class="tab" data-tab="limits"><span class="tab-ico">⚡</span><span class="tab-label">AI한도</span></button>
+    <button class="tab" data-tab="memos"><span class="tab-ico">📝</span><span class="tab-label">메모</span></button>
+  </div>
+</nav>
+
+<main class="wrap">
+
+  <!-- =========================================================
+       오피스 맵
+  ========================================================== -->
+  <section class="panel active" id="panel-map">
+
+    <div class="hero">
+      <div class="hero-pill">👑 은찬·차니 합동 비서실 본부</div>
+      <h2 class="hero-title" id="heroTitle">대장님, 비서들이 일하고 있어요</h2>
+      <p class="hero-sub" id="heroSub">방을 눌러 들어가 보세요. 방마다 비서들이 일하고 있어요.</p>
+    </div>
+
+    <div class="controlbar">
+      <div class="seg" role="group" aria-label="오피스 뷰">
+        <button class="seg-btn" data-view="flat" type="button">🗺️ 기본</button>
+        <button class="seg-btn active" data-view="clay" type="button">🧸 클레이</button>
+      </div>
+      <button class="pill-btn" id="motionBtn" type="button" aria-pressed="true">✨ 움직임 ON</button>
+    </div>
+
+    <div class="chips">
+      <span class="chip chip-green"><i class="dot dot-on"></i> <b id="chipRooms">0</b>개 방 가동</span>
+      <span class="chip"><span aria-hidden="true">👥</span> ON <b id="chipOnline">0</b>명</span>
+      <span class="chip chip-ghost" id="chipMode">데모 모드</span>
+    </div>
+
+    <!-- 클레이 뷰 -->
+    <div class="officemap clay active" id="clayView">
+      <div class="clay-stage" id="clayStage">
+        <img class="clay-img" src="assets/office-clay.png" alt="클레이로 만든 비서실 오피스 전경" />
+        <!-- 방 배지 / 캐릭터는 JS가 그립니다 -->
+      </div>
+      <p class="map-hint">👆 방 배지나 캐릭터를 눌러 보세요</p>
+    </div>
+
+    <!-- 기본(2D 평면도) 뷰 -->
+    <div class="officemap flat" id="flatView">
+      <div class="floorplan" id="floorplan"></div>
+    </div>
+
+  </section>
+
+  <!-- =========================================================
+       회의실
+  ========================================================== -->
+  <section class="panel" id="panel-meeting">
+    <div class="section-head">
+      <div>
+        <h2>💬 회의실</h2>
+        <p>은찬·차니·오이·오이2가 같은 방에서 이야기해요.</p>
+      </div>
+      <button class="ghost-btn" id="meetingMore" type="button" title="회의실 정보">⋯</button>
+    </div>
+
+    <div class="role-picker" id="rolePicker">
+      <span class="role-picker-label">내 이름으로 말하기</span>
+      <div class="role-btns" id="roleBtns"></div>
+    </div>
+
+    <div class="chat" id="chat"></div>
+
+    <form class="composer" id="msgForm" autocomplete="off">
+      <input class="composer-input" id="msgInput" type="text" placeholder="메시지를 입력하세요" maxlength="500" aria-label="메시지" />
+      <button class="send-btn" type="submit" aria-label="보내기">보내기</button>
+    </form>
+  </section>
+
+  <!-- =========================================================
+       작업실
+  ========================================================== -->
+  <section class="panel" id="panel-tasks">
+    <div class="section-head">
+      <div>
+        <h2>📋 작업실</h2>
+        <p>두 집의 공동 할 일. 담당과 상태를 함께 굴려요.</p>
+      </div>
+      <button class="primary-btn" id="taskOpenBtn" type="button">+ 새 작업</button>
+    </div>
+
+    <div class="task-stats" id="taskStats"></div>
+    <div class="task-board" id="taskBoard"></div>
+  </section>
+
+  <!-- =========================================================
+       비서현황
+  ========================================================== -->
+  <section class="panel" id="panel-agents">
+    <div class="section-head">
+      <div>
+        <h2>📊 비서현황</h2>
+        <p>누가 어느 방에서 무엇을 하고 있는지 실시간으로.</p>
+      </div>
+      <button class="ghost-btn" id="agentsRefresh" type="button" title="새로고침">⟳</button>
+    </div>
+    <div class="agent-grid" id="agentGrid"></div>
+  </section>
+
+  <!-- =========================================================
+       AI한도
+  ========================================================== -->
+  <section class="panel" id="panel-limits">
+    <div class="section-head">
+      <div>
+        <h2>⚡ AI한도</h2>
+        <p>비서별 사용량 크레딧과 리셋 시간을 같이 봐요.</p>
+      </div>
+    </div>
+    <div class="limit-grid" id="limitGrid"></div>
+  </section>
+
+  <!-- =========================================================
+       메모
+  ========================================================== -->
+  <section class="panel" id="panel-memos">
+    <div class="section-head">
+      <div>
+        <h2>📝 메모</h2>
+        <p>둘 다 고칠 수 있는 공동 메모장.</p>
+      </div>
+      <button class="primary-btn" id="memoOpenBtn" type="button">+ 새 메모</button>
+    </div>
+    <div class="memo-grid" id="memoGrid"></div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <span>👑 은찬·차니 합동 비서실</span>
+  <span class="foot-sep">·</span>
+  <button class="link-btn" id="footSetup" type="button">실시간 연결 설정</button>
+  <span class="foot-sep">·</span>
+  <span id="footMode">데모 모드</span>
+</footer>
+
+<!-- ================= 모달 ================= -->
+<div class="modal-backdrop" id="modalBackdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head">
+      <h3 id="modalTitle">제목</h3>
+      <button class="modal-close" id="modalClose" type="button" aria-label="닫기">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+
+<script src="assets/firebase-config.js"></script>
+<script type="module" src="assets/app.js"></script>
+</body>
+</html>
