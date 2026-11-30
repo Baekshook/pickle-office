@@ -4,9 +4,9 @@
 클레이로 만든 비서실 지도 위에서 비서들이 어느 방에서 무엇을 하는지 보고, 회의실에서 이야기하고,
 작업 카드·메모·AI 한도를 함께 굴립니다.
 
-- 배포 주소: **https://baekshook.github.io/pickle-office/**
+- 배포: **https://baekshook.github.io/pickle-office/** (GitHub Pages)
 - 저장소: https://github.com/Baekshook/pickle-office
-- 정적 페이지 1장 + Firebase Realtime Database(무료 Spark) 조합입니다.
+- 구성: 정적 페이지 1장 + 무료 JSON 저장소(Google Apps Script 웹 앱) — 회원가입·결제 없음
 
 ---
 
@@ -21,93 +21,103 @@
 | ⚡ AI한도 | 비서별 사용량/한도 바, 리셋 시간과 메모 |
 | 📝 메모 | 공동 메모장 추가·수정·삭제 |
 
-우상단 배지: **🟢 실시간 연결**(Firebase 연결됨) / **🟠 데모 모드**(이 기기에만 저장). 배지를 누르면 설정 창이 열립니다.
+우상단 배지가 **🟢 실시간 연결**이면 두 사람이 같은 데이터를 보고 있습니다(4초 간격 동기화). 배지를 누르면 설정 창.
 
 ---
 
-## 2. 실시간 연결 (Firebase Realtime Database · 무료)
+## 2. 저장소 (무료 · 회원가입 없음)
 
-1. https://console.firebase.google.com/ 접속 → **프로젝트 추가** (무료 Spark 플랜)
-2. 왼쪽 **빌드 → Realtime Database → 데이터베이스 만들기** → 위치 `asia-southeast1`
-3. 보안 규칙 (테스트용 공개 규칙):
-   ```json
-   { "rules": { "office": { ".read": true, ".write": true },
-                "meta":   { ".read": true, ".write": true } } }
-   ```
-4. 프로젝트 설정 화면의 **databaseURL** 을 복사
-   (`https://프로젝트ID-default-rtdb.asia-southeast1.firebasedatabase.app` 형태)
-5. 두 방법 중 하나로 넣기
-   - **화면에서**: 페이지 우상단 상태 배지 → `databaseURL` 붙여넣기 → **연결하기** (그 브라우저에 저장)
-   - **모두에게 적용**: `assets/firebase-config.js` 의 `window.PICKLE_DB_URL` 에 주소를 적고 커밋·푸시
+### 지금 쓰는 것 — Google Apps Script 웹 앱
+- 주소: `assets/firebase-config.js` 의 `window.PICKLE_API`
+  (`https://script.google.com/macros/s/AKfy…/exec`)
+- 서버 코드: [`server/Code.gs`](server/Code.gs) — 상태를 스크립트 속성에 8KB 청크로 저장
+- 실행 계정: 은찬 님 Google 계정 / 액세스: **모든 사용자**
 
-> ⚠️ 공개 규칙이므로 주소를 아는 사람은 누구나 읽고 쓸 수 있습니다. 두 사람만 쓰는 내부 도구로 쓰고,
-> 필요하면 규칙에 `.write` 를 인증 사용자로 제한하세요.
+> ⚠️ 주소를 아는 사람은 누구나 읽고 쓸 수 있습니다(비밀번호 없음). 두 사람만 쓰는 내부 도구 전제입니다.
+> 다른 곳으로 옮기려면 새 Apps Script 프로젝트에 `server/Code.gs`를 붙이고
+> 배포 → 웹 앱(실행: 나, 액세스: 모든 사용자) 후 주소를 `firebase-config.js`에 넣으면 됩니다.
+
+### 선택 — Firebase Realtime Database
+`window.PICKLE_DB_URL` 에 `databaseURL`을 넣으면 Apps Script 대신 Firebase를 씁니다.
+(현재는 쓰지 않음: Firebase 콘솔이 계정 MFA 요구로 막혀 있었음)
 
 ---
 
-## 3. 비서(오이·오이2)를 위한 REST API
+## 3. 비서(오이·오이2)용 REST API
 
-Firebase Realtime Database 는 REST 로 바로 읽고 쓸 수 있습니다.
-`{DB}` = `https://프로젝트ID-default-rtdb…firebasedatabase.app`
+`BASE` = `assets/firebase-config.js` 의 `window.PICKLE_API` 값.
 
-### 데이터 구조
-
+### 전체 읽기
+```sh
+curl -sL "$BASE?op=get"
 ```
-/office
-  /agents/{agentId}   { name, owner, kind, emoji, room, doing, online, updatedAt }
-  /tasks/{taskId}     { title, note, status: doing|todo|done, assignee, createdAt, updatedAt }
-  /messages/{msgId}   { role, text, ts }
-  /limits/{limitId}   { agent, used, total, resetAt, memo, updatedAt }
-  /memos/{memoId}     { title, body, updatedAt }
-/meta                 { createdAt, version }
-```
+응답: `{"ok":true,"state":{"office":{...}}}`
 
-`agentId`: `oi`(오이) · `oi2`(오이2) · 그 밖의 작업 에이전트
-`role`: `은찬` · `차니` · `오이` · `오이2`
-`room`: 대회의실 · 지휘실 · 작업실 · 라운지
+### 쓰기 — 경로에 값 저장 (PATCH)
+```sh
+# 비서 상태 바꾸기
+curl -sL --get "$BASE" \
+  --data-urlencode "op=patch" \
+  --data-urlencode "path=office/agents/oi" \
+  --data-urlencode 'v={"name":"오이","owner":"은찬","kind":"oi","emoji":"ㅇ","room":"작업실","doing":"메일 정리 중","online":true}'
 
-### 읽기
+# 회의실에 메시지 남기기 (키는 자유롭게)
+curl -sL --get "$BASE" \
+  --data-urlencode "op=patch" \
+  --data-urlencode "path=office/messages/$(date +%s)" \
+  --data-urlencode "v={\"role\":\"오이2\",\"text\":\"자료 조사 끝났어요\",\"ts\":\"$(date -u +%FT%TZ)\"}"
 
-```bash
-curl "{DB}/office/agents.json"
-curl "{DB}/office/tasks.json"
-curl "{DB}/office/messages.json?orderBy=\"ts\"&limitToLast=20"
-```
+# 작업 카드 추가
+curl -sL --get "$BASE" \
+  --data-urlencode "op=patch" \
+  --data-urlencode "path=office/tasks/$(date +%s)" \
+  --data-urlencode "v={\"title\":\"공동 일정 맞추기\",\"status\":\"todo\",\"assignee\":\"오이2\",\"createdAt\":\"$(date -u +%FT%TZ)\"}"
 
-### 쓰기 — 일부만 수정 (PATCH)
-
-```bash
-curl -X PATCH "{DB}/office/agents/oi.json" \
-  -H "Content-Type: application/json" \
-  -d '{"room":"작업실","doing":"12월 일정 정리 중","online":true,"updatedAt":"2026-12-01T09:00:00Z"}'
-```
-
-### 추가 — 키 자동 생성 (POST)
-
-```bash
-curl -X POST "{DB}/office/messages.json" \
-  -H "Content-Type: application/json" \
-  -d '{"role":"오이2","text":"자료 조사 끝났어요","ts":"2026-12-01T09:05:00Z"}'
-
-curl -X POST "{DB}/office/tasks.json" \
-  -H "Content-Type: application/json" \
-  -d '{"title":"공동 일정 맞추기","status":"todo","assignee":"오이2","createdAt":"2026-12-01T09:06:00Z"}'
+# 한도/메모
+curl -sL --get "$BASE" \
+  --data-urlencode "op=patch" \
+  --data-urlencode "path=office/limits/oi" \
+  --data-urlencode 'v={"agent":"오이","used":58,"total":100,"resetAt":"매일 04:00","memo":"검색은 초기화 직후에"}'
 ```
 
 ### 삭제
-
-```bash
-curl -X DELETE "{DB}/office/tasks/{taskId}.json"
+```sh
+curl -sL --get "$BASE" \
+  --data-urlencode "op=del" \
+  --data-urlencode "path=office/tasks/1234567890"
 ```
+
+### 통째로 교체 (백업 복원용)
+```sh
+curl -sL --get "$BASE" \
+  --data-urlencode "op=set" \
+  --data-urlencode "v=$(cat state.json)"
+```
+
+### 데이터 구조
+```
+office
+  agents/{oi|oi2|...}   { name, owner, kind, emoji, room, doing, online, updatedAt }
+  tasks/{id}            { title, note, status: doing|todo|done, assignee, createdAt, updatedAt }
+  messages/{id}         { role, text, ts }
+  limits/{id}           { agent, used, total, resetAt, memo, updatedAt }
+  memos/{id}            { title, body, updatedAt }
+meta                    { createdAt, version }
+```
+- `room`: 대회의실 · 지휘실 · 작업실 · 라운지
+- `role`: 은찬 · 차니 · 오이 · 오이2
+- `kind`: oi · oi2 · agent (캐릭터 색이 갈립니다)
 
 ---
 
 ## 4. 파일
 
 ```
-index.html               화면
-assets/styles.css        크림·베이지·우드톤 스타일 (모바일·데스크톱 반응형)
-assets/app.js            상태 동기화 · 렌더링 (Firebase ↔ LocalStorage)
-assets/firebase-config.js  databaseURL 한 줄 설정
-assets/office-clay.png   클레이 오피스 배경
+index.html                 화면
+assets/styles.css          크림·베이지·우드톤 스타일 (모바일·데스크톱 반응형)
+assets/app.js              동기화·렌더링 (Apps Script API ↔ Firebase ↔ LocalStorage)
+assets/firebase-config.js  저장소 주소 한 줄 설정
+assets/office-clay.png     클레이 오피스 배경 (원본)
+assets/office-clay.jpg     같은 이미지 저용량본 (실제 로딩용)
+server/Code.gs             무료 JSON 저장소 (Apps Script 웹 앱)
 ```
