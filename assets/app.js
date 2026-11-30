@@ -21,9 +21,9 @@ const ROOMS = [
   { id:'command', name:'지휘실', emoji:'🎯', tab:'agents', desc:'비서가 하루 계획을 잡는 대표 책상',
     x:54, y:20.5, slots:[[45,28.5],[58.5,30]] },
   { id:'work', name:'작업실', emoji:'💻', tab:'tasks', desc:'작업 카드를 굴리는 책상 자리',
-    x:50, y:49.5, slots:[[39,58],[57.5,60.5],[69,52]] },
+    x:50, y:49.5, slots:[[37,56.5],[52,62],[66,54]] },
   { id:'lounge', name:'라운지', emoji:'☕', tab:'memos', desc:'잠깐 쉬어가는 소파 자리',
-    x:66, y:71, slots:[[59.5,62],[75,64.5]] },
+    x:61, y:75, slots:[[72,66],[82,71]] },
 ];
 const ROOM_NAMES = ROOMS.map(r=>r.name);
 
@@ -766,7 +766,7 @@ function renderLimits(){
     const cls = pct >= 85 ? 'low' : pct >= 60 ? 'warn' : '';
     return `<div class="limit-card" data-id="${esc(id)}">
       <div class="lc-top">
-        <div class="ac-av ${kindOf(l.agent)}" style="width:34px;height:34px;flex-basis:34px;font-size:14px">${esc(l.agent)}</div>
+        <div class="ac-av ${kindOf(l.agent)}" style="width:34px;height:34px;flex-basis:34px;font-size:13px">${l.agent === '오이2' ? 'ㅇ2' : 'ㅇ'}</div>
         <span class="lc-name">${esc(l.agent)}</span>
         <span class="lc-owner">${pct}% 사용</span>
       </div>
@@ -869,7 +869,7 @@ function openRoomModal(roomId){
           </div>`).join('') : `<div class="hint">이 방은 지금 비어 있어요.</div>`}
       </div>`,
     foot:`<button class="btn-soft" data-x="close" type="button">닫기</button>
-          <button class="btn-primary" data-x="go" type="button">${esc(roomTabLabel(room.tab))}로 가기</button>`,
+          <button class="btn-primary" data-x="go" type="button">${esc(roomTabLabel(room.tab))} 열기</button>`,
     onMount(){
       $('[data-x="close"]').onclick = closeModal;
       $('[data-x="go"]').onclick = ()=>{ closeModal(); switchTab(room.tab); };

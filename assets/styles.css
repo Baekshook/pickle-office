@@ -131,6 +131,7 @@ b{font-weight:700}
   border-radius:999px;background:#E4674F;color:#fff;font-size:10.5px;font-weight:800;
   display:grid;place-items:center;
 }
+.tab-badge[hidden]{display:none}
 
 /* ---------- 레이아웃 ---------- */
 .wrap{
