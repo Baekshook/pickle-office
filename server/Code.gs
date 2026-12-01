@@ -1,18 +1,28 @@
-/** 은찬·차니 합동 비서실 — 무료 JSON 저장 웹앱 (v2)
+/** 은찬·차니 합동 비서실 — 무료 JSON 저장 웹앱 (v3)
  *  GET  ?op=get                       → {ok, state}
  *  GET  ?op=patch&path=a/b&v=<json>   → 경로에 값 저장
  *  GET  ?op=del&path=a/b              → 경로 삭제
- *  POST {"op":"patch","path":...}     → (curl용) 같은 동작
+ *  POST {"op":"patch","path":...}     → (curl용) 같은 동작 · op 는 body 에 넣어도 됩니다
+ *  POST ?op=upload  또는  body.op="upload"  (Content-Type: text/plain, body = JSON)
+ *       {"op":"upload","fileName":"a.png","mimeType":"image/png","data":"<base64 또는 dataURL>"}
+ *       → Drive 「pickle-office-files」 폴더에 저장 후 {ok, file:{id,name,mimeType,size,viewUrl,downloadUrl}}
  *  상태는 스크립트 속성에 8KB 청크로 나눠 저장합니다.
+ *  첨부 파일은 은찬 님 Google Drive 의 pickle-office-files 폴더에 저장되고
+ *  「링크가 있는 모든 사용자」 보기 권한으로 공유됩니다. (비서가 curl 로 바로 읽기 위함)
  */
 var P = PropertiesService.getScriptProperties();
+var FILE_FOLDER_NAME = 'pickle-office-files';
 
 function doGet(e){ return handle(e); }
 function doPost(e){ return handle(e); }
 
 function handle(e){
   var p = (e && e.parameter) || {};
+  var bodyIn = null;
+  try { bodyIn = JSON.parse((e.postData && e.postData.contents) || 'null'); } catch (err) { bodyIn = null; }
+  if (!p.op && bodyIn && bodyIn.op) p.op = bodyIn.op;
   var op = p.op || 'get';
+  if (op === 'upload') return uploadFile(e);
   var lock = LockService.getScriptLock();
   try { lock.waitLock(8000); } catch (err) {}
   try {
@@ -20,23 +30,20 @@ function handle(e){
     if (op === 'get') return out({ ok: true, state: st });
 
     if (op === 'set') {
-      var body0 = {};
-      try { body0 = JSON.parse((e.postData && e.postData.contents) || '{}'); } catch (err) {}
+      var body0 = bodyIn || {};
       var s0 = body0.state || (p.v ? JSON.parse(p.v) : {});
       writeState(s0);
       return out({ ok: true, chunks: String(s0).length });
     }
 
     if (op === 'patch' || op === 'del') {
-      var path = p.path || '';
+      var path = p.path || (bodyIn && bodyIn.path) || '';
       if (!path) return out({ ok: false, error: 'path required' });
       if (op === 'del') {
         delPath(st, path);
       } else {
         var raw = p.v;
-        if (raw === undefined) {
-          try { raw = JSON.parse(e.postData.contents).value; } catch (err) { raw = undefined; }
-        }
+        if (raw === undefined && bodyIn && bodyIn.value !== undefined) raw = JSON.stringify(bodyIn.value);
         if (raw === undefined) return out({ ok: false, error: 'value required' });
         var val;
         try { val = JSON.parse(raw); } catch (err) { val = raw; }
@@ -52,6 +59,61 @@ function handle(e){
   } finally {
     try { lock.releaseLock(); } catch (err) {}
   }
+}
+
+/* ---------- 파일 업로드 ----------
+   브라우저 fetch 가 CORS 프리플라이트 없이 보내도록 text/plain POST 로 받습니다.
+   body: {"fileName","mimeType","data"(base64 또는 dataURL)}
+   → Drive 에 저장 + 링크 공유 + 열기/다운로드 주소 반환 */
+function uploadFile(e){
+  var p = (e && e.parameter) || {};
+  var lock = LockService.getScriptLock();
+  try { lock.waitLock(20000); } catch (err) {}
+  try {
+    var b = {};
+    try { b = JSON.parse((e.postData && e.postData.contents) || '{}'); } catch (err) { b = {}; }
+    var name = String(b.fileName || p.fileName || 'file');
+    name = name.replace(/[\\\/:*?"<>|\r\n\t]/g, '_').slice(0, 120) || 'file';
+    var mime = String(b.mimeType || p.mimeType || 'application/octet-stream');
+    var data = String(b.data || p.data || '');
+    var i = data.indexOf('base64,');
+    if (i >= 0) data = data.slice(i + 7);
+    data = data.replace(/\s+/g, '');
+    if (!data) return out({ ok: false, error: 'no data' });
+    var bytes;
+    try { bytes = Utilities.base64Decode(data); } catch (err) { return out({ ok: false, error: 'bad base64: ' + err }); }
+    var blob = Utilities.newBlob(bytes, mime, name);
+    var folder = getFileFolder();
+    var file = folder.createFile(blob);
+    var id = file.getId();
+    var shared = true;
+    try {
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    } catch (err) {
+      shared = false;
+      try { file.setSharing(DriveApp.Access.ANYONE, DriveApp.Permission.VIEW); } catch (err2) { shared = false; }
+    }
+    return out({ ok: true, file: {
+      id: id,
+      name: file.getName(),
+      mimeType: file.getMimeType(),
+      size: file.getSize(),
+      shared: shared,
+      viewUrl: 'https://drive.google.com/file/d/' + id + '/view',
+      downloadUrl: 'https://drive.google.com/uc?export=download&id=' + id,
+      previewUrl: 'https://drive.google.com/thumbnail?id=' + id + '&sz=w600'
+    }});
+  } catch (err) {
+    return out({ ok: false, error: String(err) });
+  } finally {
+    try { lock.releaseLock(); } catch (err) {}
+  }
+}
+
+function getFileFolder(){
+  var it = DriveApp.getFoldersByName(FILE_FOLDER_NAME);
+  if (it.hasNext()) return it.next();
+  return DriveApp.createFolder(FILE_FOLDER_NAME);
 }
 
 function out(o){

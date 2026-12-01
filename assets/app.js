@@ -93,6 +93,63 @@ function toast(msg){
   setTimeout(()=>el.remove(), 2500);
 }
 
+/* --- 첨부 파일 도우미 --------------------------------------- */
+const MAX_UPLOAD = 5 * 1024 * 1024;          // 5MB
+function fmtSize(bytes){
+  const n = Number(bytes) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
+  return (n / 1024 / 1024).toFixed(1) + ' MB';
+}
+function isImageAtt(a){ return !!a && /^image\//i.test(String(a.mimeType || '')); }
+function fileEmoji(name, mime){
+  const m = String(mime || ''); const n = String(name || '').toLowerCase();
+  if (/^image\//.test(m) || /\.(png|jpe?g|gif|webp|heic|bmp|svg)$/.test(n)) return '🖼️';
+  if (/pdf/.test(m) || /\.pdf$/.test(n)) return '📕';
+  if (/word|hwp|text/.test(m) || /\.(docx?|hwp|hwpx|txt|md|rtf)$/.test(n)) return '📄';
+  if (/sheet|excel|csv/.test(m) || /\.(xlsx?|csv)$/.test(n)) return '📊';
+  if (/presentation|powerpoint/.test(m) || /\.pptx?$/.test(n)) return '📽️';
+  if (/zip|compressed/.test(m) || /\.(zip|7z|tar|gz)$/.test(n)) return '🗜️';
+  return '📎';
+}
+function readAsDataURL(file){
+  return new Promise((resolve, reject)=>{
+    const r = new FileReader();
+    r.onload = ()=>resolve(String(r.result || ''));
+    r.onerror = ()=>reject(new Error('파일을 읽지 못했어요'));
+    r.readAsDataURL(file);
+  });
+}
+function canUpload(){ return store.mode === 'api' && /^https:\/\//.test(api.base || ''); }
+function ensureUploadReady(){
+  if (canUpload()) return true;
+  toast('파일 첨부는 실시간 연결(Apps Script) 상태에서만 돼요');
+  return false;
+}
+
+/* 첨부 카드 (회의실 말풍선 · 작업 카드) */
+function attCardHTML(a){
+  if (!a || !a.viewUrl) return '';
+  const img = isImageAtt(a);
+  return `<div class="att-card ${img?'is-img':''}">
+    ${img ? `<a class="att-thumb" href="${esc(a.viewUrl)}" target="_blank" rel="noopener"><img src="${esc(a.previewUrl || a.viewUrl)}" alt="${esc(a.name||'')}" loading="lazy" referrerpolicy="no-referrer" /></a>` : ''}
+    <div class="att-info">
+      <a class="att-name" href="${esc(a.viewUrl)}" target="_blank" rel="noopener" title="${esc(a.name||'')}">${fileEmoji(a.name, a.mimeType)} ${esc(a.name || '파일')}</a>
+      <div class="att-meta">${esc(fmtSize(a.size))}${a.mimeType ? ' · ' + esc(String(a.mimeType).replace(/^application\/|^image\//,'')) : ''}</div>
+      <div class="att-links">
+        <a href="${esc(a.viewUrl)}" target="_blank" rel="noopener">열기</a>
+        <a href="${esc(a.downloadUrl || a.viewUrl)}" target="_blank" rel="noopener" download>다운로드</a>
+      </div>
+    </div>
+  </div>`;
+}
+function attBadgeHTML(a){
+  if (!a || !a.viewUrl) return '';
+  return `<a class="att-badge ${isImageAtt(a)?'is-img':''}" href="${esc(a.viewUrl)}" target="_blank" rel="noopener" title="${esc(a.name||'')} · ${esc(fmtSize(a.size))}">
+    <span>${fileEmoji(a.name, a.mimeType)}</span><span class="att-badge-name">${esc(a.name || '파일')}</span><span class="att-badge-size">${esc(fmtSize(a.size))}</span>
+  </a>`;
+}
+
 /* ------------------------------------------------------------
    2. 저장소 (LocalStorage ↔ Firebase)
 ------------------------------------------------------------ */
@@ -198,6 +255,28 @@ const api = {
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || 'del 실패');
     return true;
+  },
+  /* 파일 업로드 — CORS 플리플라이트가 없도록 Content-Type: text/plain POST */
+  async upload(file){
+    if (!canUpload()) throw new Error('저장소가 연결되지 않았어요');
+    const data = await readAsDataURL(file);
+    const payload = {
+      op: 'upload',
+      fileName: file.name || 'file',
+      mimeType: file.type || 'application/octet-stream',
+      data,
+    };
+    const r = await fetch(this.base, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+      cache: 'no-store',
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    let j;
+    try { j = await r.json(); } catch (e){ throw new Error('응답을 읽지 못했어요'); }
+    if (!j || !j.ok || !j.file) throw new Error((j && j.error) || '업로드 실패');
+    return j.file;
   }
 };
 
@@ -635,11 +714,13 @@ function renderChat(messages){
     const dayLine = day !== lastDay ? `<div class="day-sep" style="text-align:center;font-size:10.5px;font-weight:800;color:#B7A695;margin:6px 0 2px">${esc(day)}</div>` : '';
     lastDay = day;
     const mine = m.role === S.me;
+    const atts = m.attachments ? (Array.isArray(m.attachments) ? m.attachments : [m.attachments]) : (m.attachment ? [m.attachment] : []);
     return dayLine + `<div class="msg ${mine?'me':''}" data-id="${esc(m.id)}">
       <div class="msg-avatar av-${esc(m.role)}">${esc(roleEmoji(m.role))}</div>
       <div class="msg-main">
         <div class="msg-meta"><span class="msg-name">${esc(m.role)}</span><span>${esc(fmtTime(m.ts))}</span></div>
-        <div class="msg-bubble">${esc(m.text)}</div>
+        ${String(m.text || '').trim() ? `<div class="msg-bubble">${esc(m.text)}</div>` : ''}
+        ${atts.map(a=>attCardHTML(a)).join('')}
       </div>
       <button class="msg-del" type="button" data-del="${esc(m.id)}" aria-label="삭제">✕</button>
     </div>`;
@@ -662,11 +743,43 @@ function updateMsgBadge(){
   b.textContent = unread > 99 ? '99+' : String(unread);
 }
 
-async function sendMessage(text){
-  text = text.trim();
-  if (!text) return;
+async function sendMessage(text, attachment){
+  text = (text || '').trim();
+  if (!text && !attachment) return;
   const msg = { role:S.me, text, ts:nowISO() };
+  if (attachment) msg.attachment = attachment;
   await dbPush('office/messages', msg);
+}
+
+/* --- 회의실 첨부 상태 --------------------------------------- */
+let pendingMsgFile = null;
+let msgUploading = false;
+function renderMsgAttachStage(){
+  const stage = $('#msgAttachStage');
+  if (!stage) return;
+  if (!pendingMsgFile){
+    stage.hidden = true;
+    stage.innerHTML = '';
+    return;
+  }
+  stage.hidden = false;
+  stage.innerHTML = `<div class="attach-chip">
+    <span class="attach-chip-ico">${fileEmoji(pendingMsgFile.name, pendingMsgFile.type)}</span>
+    <span class="attach-chip-name">${esc(pendingMsgFile.name)}</span>
+    <span class="attach-chip-size">${esc(fmtSize(pendingMsgFile.size))}</span>
+    <button class="attach-chip-x" type="button" id="msgAttachClear" aria-label="첨부 취소">✕</button>
+  </div>`;
+  const x = $('#msgAttachClear');
+  if (x) x.onclick = ()=>{ pendingMsgFile = null; renderMsgAttachStage(); };
+}
+function setComposerBusy(on, label){
+  msgUploading = on;
+  const btn = $('#msgForm .send-btn');
+  const attach = $('#msgAttachBtn');
+  const input = $('#msgInput');
+  if (btn){ btn.disabled = on; btn.textContent = on ? (label || '올리는 중…') : '보내기'; }
+  if (attach) attach.disabled = on;
+  if (input) input.disabled = on;
 }
 
 /* ------------------------------------------------------------
@@ -705,11 +818,14 @@ function renderTasks(){
 }
 function taskCard(t){
   const nextStatus = { doing:'done', todo:'doing', done:'todo' }[t.status||'todo'];
+  const atts = Array.isArray(t.attachments) ? t.attachments.filter(Boolean) : (t.attachment ? [t.attachment] : []);
   return `<div class="tcard ${t.status==='done'?'done':''}" data-id="${esc(t.id)}">
     <div class="tcard-title">${esc(t.title)}</div>
     ${t.note ? `<div class="tcard-note">${esc(t.note)}</div>` : ''}
+    ${atts.length ? `<div class="tcard-atts">${atts.map(a=>attBadgeHTML(a)).join('')}</div>` : ''}
     <div class="tcard-foot">
       <span class="asg ${esc(t.assignee||'')}">@${esc(t.assignee||'미지정')}</span>
+      ${atts.length ? `<span class="tcard-attn" title="첨부 ${atts.length}개">📎 ${atts.length}</span>` : ''}
       <div class="tcard-actions">
         <button class="icon-btn" type="button" data-act="cycle" data-id="${esc(t.id)}" data-next="${nextStatus}" title="상태 바꾸기">↻</button>
         <button class="icon-btn" type="button" data-act="edit" data-id="${esc(t.id)}" title="수정">✎</button>
@@ -921,6 +1037,10 @@ function openAgentModal(agentId){
 /* --- 작업 추가/수정 --- */
 function openTaskModal(taskId){
   const t = taskId ? { id: taskId, ...(S.tasks[taskId]||{}) } : { title:'', note:'', status:'todo', assignee:S.me === '오이' || S.me === '당근' ? S.me : '오이' };
+  let atts = Array.isArray(t.attachments) ? t.attachments.slice() : (t.attachment ? [t.attachment] : []);
+  const listHTML = ()=> atts.length
+    ? atts.map((a,i)=>`<div class="att-row"><a class="att-badge ${isImageAtt(a)?'is-img':''}" href="${esc(a.viewUrl||'')}" target="_blank" rel="noopener" title="${esc(a.name||'')}"><span>${fileEmoji(a.name, a.mimeType)}</span><span class="att-badge-name">${esc(a.name||'파일')}</span><span class="att-badge-size">${esc(fmtSize(a.size))}</span></a><button class="att-row-x" type="button" data-att-del="${i}" aria-label="첨부 빼기">✕</button></div>`).join('')
+    : `<div class="hint">아직 첨부한 파일이 없어요</div>`;
   openModal({
     title: taskId ? '작업 수정' : '새 작업',
     body: `
@@ -929,6 +1049,13 @@ function openTaskModal(taskId){
       </div>
       <div class="field"><label>메모 (선택)</label>
         <textarea id="tkNote" placeholder="설명이나 링크" maxlength="500">${esc(t.note||'')}</textarea>
+      </div>
+      <div class="field"><label>첨부 파일 (5MB 이하 · 여러 개 가능)</label>
+        <div class="attach-row">
+          <button class="attach-line-btn" id="tkAttachBtn" type="button">📎 파일 첨부</button>
+          <input type="file" id="tkFile" hidden />
+        </div>
+        <div class="att-list" id="tkAttList">${listHTML()}</div>
       </div>
       <div class="field-row">
         <div class="field"><label>담당</label>
@@ -941,7 +1068,33 @@ function openTaskModal(taskId){
     foot:`<button class="btn-soft" data-x="cancel" type="button">취소</button>
           <button class="btn-primary" data-x="save" type="button">저장</button>`,
     onMount(){
-      $('[data-x="cancel"]').onclick = closeModal;
+      const refresh = ()=>{ const box = $('#tkAttList'); if (box) box.innerHTML = listHTML(); };
+      const btn = $('#tkAttachBtn');
+      btn.onclick = ()=>{ if (!ensureUploadReady()) return; $('#tkFile').click(); };
+      $('#tkFile').onchange = async ()=>{
+        const f = $('#tkFile').files && $('#tkFile').files[0];
+        $('#tkFile').value = '';
+        if (!f) return;
+        if (f.size > MAX_UPLOAD){ toast('첨부는 5MB 이하만 가능해요 · ' + fmtSize(f.size)); return; }
+        btn.disabled = true; btn.textContent = '올리는 중…';
+        try {
+          atts.push(await api.upload(f));
+          refresh();
+          toast('파일을 첨부했어요');
+        } catch (err){
+          console.error(err);
+          toast('파일 업로드 실패 · ' + String(err && err.message || err).slice(0, 50));
+        } finally {
+          btn.disabled = false; btn.textContent = '📎 파일 첨부';
+        }
+      };
+      $('#tkAttList').onclick = (e)=>{
+        const b = e.target.closest('[data-att-del]');
+        if (!b) return;
+        atts.splice(Number(b.dataset.attDel), 1);
+        refresh();
+      };
+      $('[data-x="cancel"]').onclick = ()=>{ closeModal(); };
       $('[data-x="save"]').onclick = async ()=>{
         const title = $('#tkTitle').value.trim();
         if (!title){ toast('할 일을 적어 주세요'); return; }
@@ -950,6 +1103,7 @@ function openTaskModal(taskId){
           note: $('#tkNote').value.trim(),
           assignee: $('#tkAsg').value,
           status: $('#tkStatus').value,
+          attachments: atts,
           updatedAt: nowISO(),
         };
         closeModal();
@@ -1087,9 +1241,18 @@ curl -sL --get "${base}" \\
 # 삭제
 curl -sL --get "${base}" \\
   --data-urlencode "op=del" \\
-  --data-urlencode "path=office/tasks/t1"</div>
+  --data-urlencode "path=office/tasks/t1"
 
-      <div class="hint">경로: <code>office/agents</code> · <code>office/tasks</code> · <code>office/messages</code> · <code>office/limits</code> · <code>office/memos</code></div>`,
+# 파일 올리기 (첨부) — Drive 「pickle-office-files」에 저장되고 주소를 돌려줘요
+curl -sL "${base}" -H 'Content-Type: text/plain' \\
+  --data-binary "{\\"op\\":\\"upload\\",\\"fileName\\":\\"a.txt\\",\\"mimeType\\":\\"text/plain\\",\\"data\\":\\"$(base64 -w0 a.txt)\\"}"
+
+# 돌려받은 downloadUrl 로 내용 바로 읽기 (로그인 불필요)
+curl -sL "https://drive.google.com/uc?export=download&id=파일ID"</div>
+
+      <div class="hint">경로: <code>office/agents</code> · <code>office/tasks</code> · <code>office/messages</code> · <code>office/limits</code> · <code>office/memos</code><br/>
+      첨부: <code>messages/{id}.attachment</code> = <code>{ id, name, mimeType, size, viewUrl, downloadUrl }</code> · <code>tasks/{id}.attachments</code> = 그 객체의 배열<br/>
+      받은 <code>downloadUrl</code> 을 <code>curl -sL</code> 로 그대로 열면 원본 내용을 읽을 수 있어요.</div>`,
     foot: live
       ? `<button class="btn-soft" data-x="close" type="button">닫기</button>
          <button class="btn-soft btn-danger" data-x="off" type="button">연결 해제(데모)</button>`
@@ -1197,13 +1360,48 @@ function wireStaticUI(){
     renderChat(S.messages);
   });
 
-  // 메시지 전송
+  // 메시지 전송 (첨부가 있으면 먼저 Drive 에 올리고 주소를 같이 저장)
   $('#msgForm').addEventListener('submit', async e=>{
     e.preventDefault();
+    if (msgUploading) return;
     const input = $('#msgInput');
     const text = input.value;
+    const file = pendingMsgFile;
+    if (!text.trim() && !file) return;
+    if (file && !ensureUploadReady()) return;
+    let attachment = null;
+    if (file){
+      if (file.size > MAX_UPLOAD){ toast('첨부는 5MB 이하만 가능해요'); return; }
+      setComposerBusy(true, '올리는 중…');
+      try {
+        attachment = await api.upload(file);
+      } catch (err){
+        console.error(err);
+        setComposerBusy(false);
+        toast('파일 업로드 실패 · ' + String(err && err.message || err).slice(0, 50));
+        return;
+      }
+      setComposerBusy(false);
+    }
     input.value = '';
-    await sendMessage(text);
+    pendingMsgFile = null;
+    renderMsgAttachStage();
+    await sendMessage(text, attachment);
+    if (attachment) toast('파일을 함께 보냈어요');
+  });
+  // 📎 첨부 — 숨긴 파일 선택창을 연다
+  $('#msgAttachBtn').addEventListener('click', ()=>{
+    if (!ensureUploadReady()) return;
+    $('#msgFile').click();
+  });
+  $('#msgFile').addEventListener('change', ()=>{
+    const f = $('#msgFile').files && $('#msgFile').files[0];
+    $('#msgFile').value = '';
+    if (!f) return;
+    if (f.size > MAX_UPLOAD){ toast('첨부는 5MB 이하만 가능해요 · ' + fmtSize(f.size)); return; }
+    pendingMsgFile = f;
+    renderMsgAttachStage();
+    $('#msgInput').focus({ preventScroll: true });
   });
   // 메시지 삭제
   $('#chat').addEventListener('click', e=>{
@@ -1267,6 +1465,8 @@ function wireStaticUI(){
       body:`<p style="color:#4A3527;font-weight:600;font-size:13.5px;line-height:1.75">
         · 위에서 <b>내 이름</b>을 먼저 고르면 그 이름으로 말해요.<br/>
         · 메시지는 두 사람 화면에 바로 나타납니다.<br/>
+        · <b>📎 버튼</b>으로 사진·PDF·문서(5MB 이하)를 함께 보낼 수 있어요. 파일은 은찬 님 Drive 의 「pickle-office-files」 폴더에 올라가고, 말풍선 카드에서 열기·다운로드가 돼요.<br/>
+        · 🥒오이·🥕당근은 첨부의 <code>downloadUrl</code> 로 파일 내용을 직접 읽을 수 있습니다.<br/>
         · 지우고 싶은 메시지는 말풍선에 마우스를 올리면 나오는 ✕를 누르세요.</p>`,
       foot:`<button class="btn-primary" data-x="ok" type="button">알겠어요</button>`,
       onMount(){ $('[data-x="ok"]').onclick = closeModal; }
