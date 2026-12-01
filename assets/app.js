@@ -30,21 +30,21 @@ const ROOM_NAMES = ROOMS.map(r=>r.name);
 const ROLES = [
   { name:'은찬', emoji:'🙋', kind:'user' },
   { name:'차니', emoji:'🧑', kind:'user' },
-  { name:'오이', emoji:'ㅇ', kind:'oi' },
-  { name:'오이2', emoji:'ㅇ2', kind:'oi2' },
+  { name:'오이', emoji:'🥒', kind:'oi' },
+  { name:'당근', emoji:'🥕', kind:'oi2' },
 ];
 
 /* 첫 실행 씨앗 데이터 */
 const SEED = {
   agents: {
-    oi:   { name:'오이', owner:'은찬', kind:'oi', emoji:'ㅇ', room:'지휘실', doing:'오늘 일정과 메일 정리', online:true,  updatedAt:'' },
-    oi2:  { name:'오이2', owner:'차니', kind:'oi2', emoji:'ㅇ2', room:'작업실', doing:'자료 조사 중', online:true, updatedAt:''  },
+    oi:   { name:'오이', owner:'은찬', kind:'oi', emoji:'🥒', room:'지휘실', doing:'오늘 일정과 메일 정리', online:true,  updatedAt:'' },
+    oi2:  { name:'당근', owner:'차니', kind:'oi2', emoji:'🥕', room:'작업실', doing:'자료 조사 중', online:true, updatedAt:''  },
     w1:   { name:'서기 에이전트', owner:'공용', kind:'agent', emoji:'📝', room:'작업실', doing:'문서 정리 대기', online:true, updatedAt:'' },
     w2:   { name:'리서치 에이전트', owner:'공용', kind:'agent', emoji:'🔎', room:'라운지', doing:'충전 중', online:false, updatedAt:'' },
   },
   tasks: {
     t1: { title:'주간 공동 일정 맞추기', note:'두 집 비서가 서로 일정 공유', status:'doing', assignee:'오이', createdAt:'', updatedAt:'' },
-    t2: { title:'비서실 대시보드 첫 정리', note:'방·비서 상태 채워 넣기', status:'todo', assignee:'오이2', createdAt:'', updatedAt:'' },
+    t2: { title:'비서실 대시보드 첫 정리', note:'방·비서 상태 채워 넣기', status:'todo', assignee:'당근', createdAt:'', updatedAt:'' },
     t3: { title:'오피스 맵 캐릭터 배치 확인', note:'', status:'done', assignee:'은찬', createdAt:'', updatedAt:'' },
   },
   messages: {
@@ -52,7 +52,7 @@ const SEED = {
   },
   limits: {
     oi:  { agent:'오이', used:42, total:100, resetAt:'매일 04:00', memo:'무거운 검색은 초기화 직후에' },
-    oi2: { agent:'오이2', used:68, total:100, resetAt:'매일 04:00', memo:'' },
+    oi2: { agent:'당근', used:0, total:100, resetAt:'매일 04:00', memo:'' },
   },
   memos: {
     n1: { title:'우리 둘 규칙', body:'· 급한 일은 회의실에 남기기\n· 작업 카드는 담당자 꼭 넣기', updatedAt:'' },
@@ -550,7 +550,7 @@ function renderMap(){
       el.style.top  = (slot[1] + (i >= room.slots.length ? 6 : 0)) + '%';
       el.innerHTML = `
         <button class="char-btn" type="button" title="${esc(a.name)} · ${esc(room.name)}">
-          <span class="char-body ${a.kind || 'agent'}">${esc(a.emoji || 'ㅇ')}<i class="char-dot ${a.online?'on':''}"></i></span>
+          <span class="char-body ${a.kind || 'agent'}">${esc(a.emoji || '🥒')}<i class="char-dot ${a.online?'on':''}"></i></span>
           <span class="char-name">${esc(a.name)}</span>
         </button>`;
       el.querySelector('button').addEventListener('click', ()=>openAgentModal(a.id));
@@ -730,7 +730,7 @@ function renderAgents(){
   grid.innerHTML = list.map(a=>`
     <div class="agent-card ${a.online?'':'offline'}" data-id="${esc(a.id)}">
       <div class="ac-top">
-        <div class="ac-av ${esc(a.kind || 'agent')}">${esc(a.emoji||'ㅇ')}</div>
+        <div class="ac-av ${esc(a.kind || 'agent')}">${esc(a.emoji||'🥒')}</div>
         <div class="ac-who">
           <div class="ac-name">${esc(a.name)}</div>
           <div class="ac-owner">${esc(a.owner||'')} 비서</div>
@@ -746,7 +746,7 @@ function renderAgents(){
     </div>`).join('');
 }
 function roomEmoji(name){ const r = ROOMS.find(x=>x.name === name); return r ? r.emoji : '📍'; }
-function kindOf(name){ return name === '오이' ? 'oi' : name === '오이2' ? 'oi2' : 'agent'; }
+function kindOf(name){ return name === '오이' ? 'oi' : (name === '당근' || name === '오이2') ? 'oi2' : 'agent'; }
 
 /* ------------------------------------------------------------
    10. AI한도
@@ -766,7 +766,7 @@ function renderLimits(){
     const cls = pct >= 85 ? 'low' : pct >= 60 ? 'warn' : '';
     return `<div class="limit-card" data-id="${esc(id)}">
       <div class="lc-top">
-        <div class="ac-av ${kindOf(l.agent)}" style="width:34px;height:34px;flex-basis:34px;font-size:13px">${l.agent === '오이2' ? 'ㅇ2' : 'ㅇ'}</div>
+        <div class="ac-av ${kindOf(l.agent)}" style="width:34px;height:34px;flex-basis:34px;font-size:16px">${(l.agent === '당근' || l.agent === '오이2') ? '🥕' : '🥒'}</div>
         <span class="lc-name">${esc(l.agent)}</span>
         <span class="lc-owner">${pct}% 사용</span>
       </div>
@@ -860,7 +860,7 @@ function openRoomModal(roomId){
       <div class="room-mem-list">
         ${mem.length ? mem.map(a=>`
           <div class="room-mem">
-            <div class="room-mem-av ${esc(a.kind || 'agent')}">${esc(a.emoji||'ㅇ')}</div>
+            <div class="room-mem-av ${esc(a.kind || 'agent')}">${esc(a.emoji||'🥒')}</div>
             <div>
               <div class="room-mem-name">${esc(a.name)}</div>
               <div class="room-mem-doing">${esc(a.doing||'대기 중')}</div>
@@ -885,7 +885,7 @@ function openAgentModal(agentId){
   const a = { id: agentId, ...(S.agents[agentId] || {}) };
   if (!a.name) return;
   openModal({
-    title: `${a.emoji||'ㅇ'} ${a.name}`,
+    title: `${a.emoji||'🥒'} ${a.name}`,
     body: `
       <div class="field-row">
         <div class="field"><label>현재 방</label>
@@ -920,7 +920,7 @@ function openAgentModal(agentId){
 
 /* --- 작업 추가/수정 --- */
 function openTaskModal(taskId){
-  const t = taskId ? { id: taskId, ...(S.tasks[taskId]||{}) } : { title:'', note:'', status:'todo', assignee:S.me === '오이' || S.me === '오이2' ? S.me : '오이' };
+  const t = taskId ? { id: taskId, ...(S.tasks[taskId]||{}) } : { title:'', note:'', status:'todo', assignee:S.me === '오이' || S.me === '당근' ? S.me : '오이' };
   openModal({
     title: taskId ? '작업 수정' : '새 작업',
     body: `
@@ -932,7 +932,7 @@ function openTaskModal(taskId){
       </div>
       <div class="field-row">
         <div class="field"><label>담당</label>
-          <select id="tkAsg">${['오이','오이2','은찬','차니'].map(r=>`<option ${t.assignee===r?'selected':''}>${r}</option>`).join('')}</select>
+          <select id="tkAsg">${['오이','당근','은찬','차니'].map(r=>`<option ${t.assignee===r?'selected':''}>${r}</option>`).join('')}</select>
         </div>
         <div class="field"><label>상태</label>
           <select id="tkStatus">${STATUS.map(s=>`<option value="${s.id}" ${(t.status||'todo')===s.id?'selected':''}>${s.emoji} ${s.label}</option>`).join('')}</select>
@@ -1068,7 +1068,7 @@ function openSetupModal(){
         <span class="hint">적혀 있으면 Apps Script 대신 Firebase를 씁니다.</span>
       </div>
 
-      <div class="hint" style="margin-bottom:6px"><b>비서(오이·오이2)용 명령</b> — 주소만 바꿔서 그대로 쓰면 돼요</div>
+      <div class="hint" style="margin-bottom:6px"><b>비서(🥒오이·🥕당근)용 명령</b> — 주소만 바꿔서 그대로 쓰면 돼요</div>
       <div class="code-block"># 전체 읽기
 curl -sL "${base}?op=get"
 
@@ -1082,7 +1082,7 @@ curl -sL --get "${base}" \\
 curl -sL --get "${base}" \\
   --data-urlencode "op=patch" \\
   --data-urlencode "path=office/messages/m$(date +%s)" \\
-  --data-urlencode "v={\\"role\\":\\"오이2\\",\\"text\\":\\"보고 완료\\",\\"ts\\":\\"$(date -u +%FT%TZ)\\"}"
+  --data-urlencode "v={\\"role\\":\\"당근\\",\\"text\\":\\"보고 완료\\",\\"ts\\":\\"$(date -u +%FT%TZ)\\"}"
 
 # 삭제
 curl -sL --get "${base}" \\
