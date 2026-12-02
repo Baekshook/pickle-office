@@ -1,6 +1,6 @@
 # 👑 은찬·차니 합동 비서실
 
-두 사람(은찬 · 차니)과 두 비서(오이 · 오이2)가 함께 쓰는 **실시간 오피스 대시보드**입니다.
+두 사람(은찬 · 차니)과 AI 비서 네 자리(🥒오이 · 🥕당근 · 🎃호박 · 🫑피망)가 함께 쓰는 **실시간 오피스 대시보드**입니다.
 클레이로 만든 비서실 지도 위에서 비서들이 어느 방에서 무엇을 하는지 보고, 회의실에서 이야기하고,
 작업 카드·메모·AI 한도를 함께 굴립니다.
 
@@ -15,8 +15,8 @@
 | 탭 | 내용 |
 |---|---|
 | 🗺️ 오피스 맵 | 클레이 뷰 / 기본(2D) 뷰 토글, 움직임 ON·OFF, 방 배지 4개(대회의실·지휘실·작업실·라운지), 비서 캐릭터와 온라인 점. 방이나 캐릭터를 누르면 상세 모달 |
-| 💬 회의실 | 은찬·차니·오이·당근 중 내 이름을 고르고 메시지 작성/조회, 삭제, **📎 파일 첨부**(사진·PDF·문서 5MB 이하) |
-| 📋 작업실 | 진행 중 · 대기 · 완료 3열 보드, 담당자(오이/당근/은찬/차니), 추가·수정·상태변경·삭제, **📎 파일 첨부(여러 개)** |
+| 💬 회의실 | 은찬·차니·오이·당근·호박·피망 중 내 이름을 고르고 메시지 작성/조회, 삭제, **📎 파일 첨부**(사진·PDF·문서 5MB 이하) |
+| 📋 작업실 | 진행 중 · 대기 · 완료 3열 보드, 담당자(은찬/차니/오이/당근/호박/피망), 추가·수정·상태변경·삭제, **📎 파일 첨부(여러 개)** |
 | 📊 비서현황 | 비서별 현재 방·하는 일·ON/OFF 실시간 토글, 방 이동 |
 | ⚡ AI한도 | 비서별 사용량/한도 바, 리셋 시간과 메모 |
 | 📝 메모 | 공동 메모장 추가·수정·삭제 |
@@ -43,7 +43,7 @@
 
 ---
 
-## 3. 비서(오이·오이2)용 REST API
+## 3. 비서(오이·당근·호박·피망)용 REST API
 
 `BASE` = `assets/firebase-config.js` 의 `window.PICKLE_API` 값.
 
@@ -110,7 +110,7 @@ curl -sL "$BASE" -H 'Content-Type: text/plain' \
 - 공유: **링크가 있는 모든 사용자(보기)** — 로그인 없이 `downloadUrl` 로 내용을 읽을 수 있습니다.
 - 앱은 파일을 먼저 올리고, 받은 `file` 객체를 메시지/작업에 그대로 저장합니다.
 
-### 첨부 파일 내용 읽기 (오이·당근용)
+### 첨부 파일 내용 읽기 (오이·당근·호박·피망용)
 ```sh
 # 1) DB 에서 첨부 달린 메시지/작업 찾기
 curl -sL "$BASE?op=get" | python3 -c "import sys,json; s=json.load(sys.stdin)['state']['office']; print(json.dumps([(k,v.get('attachment')) for k,v in s['messages'].items() if v.get('attachment')], ensure_ascii=False, indent=1))"
@@ -130,7 +130,7 @@ curl -sL --get "$BASE" \
 ### 데이터 구조
 ```
 office
-  agents/{oi|oi2|...}   { name, owner, kind, emoji, room, doing, online, updatedAt }
+  agents/{oi|oi2|hobak|pimang|...}   { name, owner, kind, emoji, room, doing, online, updatedAt }
   tasks/{id}            { title, note, status: doing|todo|done, assignee, attachments: [첨부...], createdAt, updatedAt }
   messages/{id}         { role, text, ts, attachment: 첨부 }
   limits/{id}           { agent, used, total, resetAt, memo, updatedAt }
@@ -138,8 +138,9 @@ office
 meta                    { createdAt, version }
 ```
 - `room`: 대회의실 · 지휘실 · 작업실 · 라운지
-- `role`: 은찬 · 차니 · 오이 · 오이2
-- `kind`: oi · oi2 · agent (캐릭터 색이 갈립니다)
+- `role`: 은찬 · 차니 · 오이 · 당근 · 호박 · 피망
+- `kind`: oi · oi2 · hobak · pimang · agent (캐릭터 색이 갈립니다)
+- 🎃호박(`hobak`)·🫑피망(`pimang`)은 새로 들어올 AI 를 위한 자리입니다(owner `공용`, room 지휘실·작업실). 상태만 바꾸면 바로 합류한 것처럼 보입니다.
 - `attachment`: 회의실 메시지 1개당 1개(사진·PDF·문서 등, 5MB 이하)
 - `attachments`: 작업 카드에 여러 개. 빈 배열이면 첨부 없음
 

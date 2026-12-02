@@ -32,13 +32,21 @@ const ROLES = [
   { name:'차니', emoji:'🧑', kind:'user' },
   { name:'오이', emoji:'🥒', kind:'oi' },
   { name:'당근', emoji:'🥕', kind:'oi2' },
+  { name:'호박', emoji:'🎃', kind:'hobak' },
+  { name:'피망', emoji:'🫑', kind:'pimang' },
 ];
+
+/* 비서 종류별 정렬 순서 (숫자가 작을수록 앞) */
+const KIND_ORDER = { oi:0, oi2:1, hobak:2, pimang:3, agent:4 };
+const AI_NAMES = ROLES.filter(r=>r.kind !== 'user').map(r=>r.name);
 
 /* 첫 실행 씨앗 데이터 */
 const SEED = {
   agents: {
     oi:   { name:'오이', owner:'은찬', kind:'oi', emoji:'🥒', room:'지휘실', doing:'오늘 일정과 메일 정리', online:true,  updatedAt:'' },
     oi2:  { name:'당근', owner:'차니', kind:'oi2', emoji:'🥕', room:'작업실', doing:'자료 조사 중', online:true, updatedAt:''  },
+    hobak:  { name:'호박', owner:'공용', kind:'hobak',  emoji:'🎃', room:'지휘실', doing:'새 자리 · 연결 대기', online:true, updatedAt:'' },
+    pimang: { name:'피망', owner:'공용', kind:'pimang', emoji:'🫑', room:'작업실', doing:'새 자리 · 연결 대기', online:true, updatedAt:'' },
     w1:   { name:'서기 에이전트', owner:'공용', kind:'agent', emoji:'📝', room:'작업실', doing:'문서 정리 대기', online:true, updatedAt:'' },
     w2:   { name:'리서치 에이전트', owner:'공용', kind:'agent', emoji:'🔎', room:'라운지', doing:'충전 중', online:false, updatedAt:'' },
   },
@@ -586,7 +594,7 @@ function agentList(){
     .filter(([,a])=>a && a.name)
     .map(([id,a])=>({ id, ...a }))
     .sort((a,b)=>{
-      const rank = k => k === 'oi' ? 0 : k === 'oi2' ? 1 : 2;
+      const rank = k => (k in KIND_ORDER) ? KIND_ORDER[k] : 4;
       return rank(a.kind) - rank(b.kind) || String(a.name).localeCompare(String(b.name), 'ko');
     });
 }
@@ -862,7 +870,11 @@ function renderAgents(){
     </div>`).join('');
 }
 function roomEmoji(name){ const r = ROOMS.find(x=>x.name === name); return r ? r.emoji : '📍'; }
-function kindOf(name){ return name === '오이' ? 'oi' : (name === '당근' || name === '오이2') ? 'oi2' : 'agent'; }
+function kindOf(name){
+  if (name === '오이2') return 'oi2';
+  const r = ROLES.find(x=>x.name === name);
+  return r && r.kind !== 'user' ? r.kind : 'agent';
+}
 
 /* ------------------------------------------------------------
    10. AI한도
@@ -882,7 +894,7 @@ function renderLimits(){
     const cls = pct >= 85 ? 'low' : pct >= 60 ? 'warn' : '';
     return `<div class="limit-card" data-id="${esc(id)}">
       <div class="lc-top">
-        <div class="ac-av ${kindOf(l.agent)}" style="width:34px;height:34px;flex-basis:34px;font-size:16px">${(l.agent === '당근' || l.agent === '오이2') ? '🥕' : '🥒'}</div>
+        <div class="ac-av ${esc(kindOf(l.agent))}" style="width:34px;height:34px;flex-basis:34px;font-size:16px">${esc(l.agent === '오이2' ? '🥕' : roleEmoji(l.agent))}</div>
         <span class="lc-name">${esc(l.agent)}</span>
         <span class="lc-owner">${pct}% 사용</span>
       </div>
@@ -1036,7 +1048,7 @@ function openAgentModal(agentId){
 
 /* --- 작업 추가/수정 --- */
 function openTaskModal(taskId){
-  const t = taskId ? { id: taskId, ...(S.tasks[taskId]||{}) } : { title:'', note:'', status:'todo', assignee:S.me === '오이' || S.me === '당근' ? S.me : '오이' };
+  const t = taskId ? { id: taskId, ...(S.tasks[taskId]||{}) } : { title:'', note:'', status:'todo', assignee:AI_NAMES.includes(S.me) ? S.me : '오이' };
   let atts = Array.isArray(t.attachments) ? t.attachments.slice() : (t.attachment ? [t.attachment] : []);
   const listHTML = ()=> atts.length
     ? atts.map((a,i)=>`<div class="att-row"><a class="att-badge ${isImageAtt(a)?'is-img':''}" href="${esc(a.viewUrl||'')}" target="_blank" rel="noopener" title="${esc(a.name||'')}"><span>${fileEmoji(a.name, a.mimeType)}</span><span class="att-badge-name">${esc(a.name||'파일')}</span><span class="att-badge-size">${esc(fmtSize(a.size))}</span></a><button class="att-row-x" type="button" data-att-del="${i}" aria-label="첨부 빼기">✕</button></div>`).join('')
@@ -1059,7 +1071,7 @@ function openTaskModal(taskId){
       </div>
       <div class="field-row">
         <div class="field"><label>담당</label>
-          <select id="tkAsg">${['오이','당근','은찬','차니'].map(r=>`<option ${t.assignee===r?'selected':''}>${r}</option>`).join('')}</select>
+          <select id="tkAsg">${ROLES.map(r=>r.name).map(r=>`<option ${t.assignee===r?'selected':''}>${r}</option>`).join('')}</select>
         </div>
         <div class="field"><label>상태</label>
           <select id="tkStatus">${STATUS.map(s=>`<option value="${s.id}" ${(t.status||'todo')===s.id?'selected':''}>${s.emoji} ${s.label}</option>`).join('')}</select>
@@ -1222,7 +1234,7 @@ function openSetupModal(){
         <span class="hint">적혀 있으면 Apps Script 대신 Firebase를 씁니다.</span>
       </div>
 
-      <div class="hint" style="margin-bottom:6px"><b>비서(🥒오이·🥕당근)용 명령</b> — 주소만 바꿔서 그대로 쓰면 돼요</div>
+      <div class="hint" style="margin-bottom:6px"><b>비서(🥒오이·🥕당근·🎃호박·🫑피망)용 명령</b> — 주소만 바꿔서 그대로 쓰면 돼요</div>
       <div class="code-block"># 전체 읽기
 curl -sL "${base}?op=get"
 
@@ -1466,7 +1478,7 @@ function wireStaticUI(){
         · 위에서 <b>내 이름</b>을 먼저 고르면 그 이름으로 말해요.<br/>
         · 메시지는 두 사람 화면에 바로 나타납니다.<br/>
         · <b>📎 버튼</b>으로 사진·PDF·문서(5MB 이하)를 함께 보낼 수 있어요. 파일은 은찬 님 Drive 의 「pickle-office-files」 폴더에 올라가고, 말풍선 카드에서 열기·다운로드가 돼요.<br/>
-        · 🥒오이·🥕당근은 첨부의 <code>downloadUrl</code> 로 파일 내용을 직접 읽을 수 있습니다.<br/>
+        · 🥒오이·🥕당근·🎃호박·🫑피망은 첨부의 <code>downloadUrl</code> 로 파일 내용을 직접 읽을 수 있습니다.<br/>
         · 지우고 싶은 메시지는 말풍선에 마우스를 올리면 나오는 ✕를 누르세요.</p>`,
       foot:`<button class="btn-primary" data-x="ok" type="button">알겠어요</button>`,
       onMount(){ $('[data-x="ok"]').onclick = closeModal; }

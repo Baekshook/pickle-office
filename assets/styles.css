@@ -289,6 +289,8 @@ b{font-weight:700}
 }
 .char-body.oi{background:radial-gradient(circle at 34% 28%, #B9E8F5, var(--sky-deep))}
 .char-body.oi2{background:radial-gradient(circle at 34% 28%, #FFC9B1, #E8835D)}
+.char-body.hobak{background:radial-gradient(circle at 34% 28%, #FFE0A3, #DE9425)}
+.char-body.pimang{background:radial-gradient(circle at 34% 28%, #D6EFB8, #67A94A)}
 .char-body.agent{background:radial-gradient(circle at 34% 28%, #D9CDF3, var(--lilac))}
 .char-dot{
   position:absolute;right:-2px;bottom:-2px;width:12px;height:12px;border-radius:50%;
@@ -400,6 +402,8 @@ b{font-weight:700}
 .av-차니{background:linear-gradient(160deg,#E9A0B4,#D4788F)}
 .av-오이{background:radial-gradient(circle at 34% 28%,#B9E8F5,var(--sky-deep))}
 .av-오이2,.av-당근{background:radial-gradient(circle at 34% 28%,#FFC9B1,#E8835D)}
+.av-호박{background:radial-gradient(circle at 34% 28%,#FFE0A3,#DE9425)}
+.av-피망{background:radial-gradient(circle at 34% 28%,#D6EFB8,#67A94A)}
 .msg-main{min-width:0}
 .msg-meta{
   display:flex;align-items:center;gap:6px;font-size:11px;color:var(--ink-mute);
@@ -561,6 +565,8 @@ b{font-weight:700}
 }
 .asg.오이{background:#E6F6FB;color:#26768F}
 .asg.오이2,.asg.당근{background:#FDEDE6;color:#A9552F}
+.asg.호박{background:#FBF1DD;color:#95621A}
+.asg.피망{background:#EDF7E3;color:#3E7030}
 .asg.은찬{background:#EBEEFA;color:#4A5AA8}
 .asg.차니{background:#FBEAF0;color:#A44A6B}
 .tcard-actions{margin-left:auto;display:flex;gap:4px}
@@ -593,6 +599,8 @@ b{font-weight:700}
 }
 .ac-av.oi{background:radial-gradient(circle at 34% 28%,#B9E8F5,var(--sky-deep))}
 .ac-av.oi2{background:radial-gradient(circle at 34% 28%,#FFC9B1,#E8835D)}
+.ac-av.hobak{background:radial-gradient(circle at 34% 28%,#FFE0A3,#DE9425)}
+.ac-av.pimang{background:radial-gradient(circle at 34% 28%,#D6EFB8,#67A94A)}
 .ac-av.agent{background:radial-gradient(circle at 34% 28%,#D9CDF3,var(--lilac))}
 .ac-who{min-width:0}
 .ac-name{font-size:15px;font-weight:900;letter-spacing:-.2px}
