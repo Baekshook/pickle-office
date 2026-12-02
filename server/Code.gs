@@ -1,4 +1,4 @@
-/** 은찬·차니 합동 비서실 — 무료 JSON 저장 웹앱 (v3)
+/** 은찬·차니 합동 비서실 — 무료 JSON 저장 웹앱 (v4)
  *  GET  ?op=get                       → {ok, state}
  *  GET  ?op=patch&path=a/b&v=<json>   → 경로에 값 저장 (짧은 값용 · 긴 글은 POST 로)
  *  GET  ?op=del&path=a/b              → 경로 삭제
@@ -7,7 +7,8 @@
  *  POST ?op=upload  또는  body.op="upload"  (Content-Type: text/plain, body = JSON)
  *       {"op":"upload","fileName":"a.png","mimeType":"image/png","data":"<base64 또는 dataURL>"}
  *       → Drive 「pickle-office-files」 폴더에 저장 후 {ok, file:{id,name,mimeType,size,viewUrl,downloadUrl}}
- *  상태는 스크립트 속성에 8KB 청크로 나눠 저장합니다.
+ *  상태(전체 JSON)는 Drive 「pickle-office-files/pickle-office-db.json」 한 파일에 저장합니다.
+ *  (저장 함수는 Storage.gs · 읽기는 CacheService 캐시를 먼저 봄)
  *  첨부 파일은 은찬 님 Google Drive 의 pickle-office-files 폴더에 저장되고
  *  「링크가 있는 모든 사용자」 보기 권한으로 공유됩니다. (비서가 curl 로 바로 읽기 위함)
  */
@@ -150,14 +151,17 @@ function delPath(o, path){
   delete cur[k[k.length - 1]];
 }
 
-function readState(){
+/* 예전(v3) 저장 방식 — 스크립트 속성 8KB 청크. 첫 실행 때 Storage.gs 가 읽어서
+   Drive 파일로 옮긴 뒤로는 쓰지 않습니다. (마이그레이션용으로만 남겨 둠) */
+function legacyReadState(){
   var n = Number(P.getProperty('N') || 0), s = '';
   for (var i = 0; i < n; i++) s += (P.getProperty('C' + i) || '');
   if (!s) return {};
   try { return JSON.parse(s); } catch (err) { return {}; }
 }
 
-function writeState(obj){
+/* 예전(v3) 쓰기 방식 — 더 이상 쓰지 않습니다. (호출 없음 · 참고용) */
+function legacyWriteState(obj){
   var s = JSON.stringify(obj), size = 8000, chunks = [];
   for (var i = 0; i < s.length; i += size) chunks.push(s.substr(i, size));
   var old = Number(P.getProperty('N') || 0);

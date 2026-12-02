@@ -383,9 +383,13 @@ let opQueue = [], flushing = false, pollTimer = null, lastSync = '';
 
 function queueOp(op){
   op.retry = op.retry || 0;
+  const p = new Promise((resolve, reject)=>{ op._resolve = resolve; op._reject = reject; });
   opQueue.push(op);
   flushOps();
+  return p;
 }
+/* 호출하는 쪽이 await 하지 않아도 콘솔에 unhandled rejection 이 뜨지 않게 */
+function queueQuiet(op){ const p = queueOp(op); p.catch(()=>{}); return p; }
 async function flushOps(){
   if (flushing) return;
   flushing = true;
@@ -396,10 +400,15 @@ async function flushOps(){
         if (op.del) await api.del(op.path);
         else await api.patch(op.path, op.value);
         opQueue.shift();
+        if (op._resolve) op._resolve(true);
       } catch (e){
         console.warn('[api] 쓰기 실패', e);
         op.retry++;
-        if (op.retry >= 3){ opQueue.shift(); toast('저장에 실패했어요 · 연결을 확인해 주세요'); }
+        if (op.retry >= 3){
+          opQueue.shift();
+          toast('저장에 실패했어요 · 연결을 확인해 주세요');
+          if (op._reject) op._reject(e);
+        }
         else await new Promise(r=>setTimeout(r, 1500));
       }
     }
@@ -414,6 +423,7 @@ async function pollOnce(){
   try {
     const st = await api.get();
     const s = JSON.stringify(st || {});
+    lastPayload = s.length;
     if (s !== lastSync){
       lastSync = s;
       store.data = st || {};
@@ -422,11 +432,24 @@ async function pollOnce(){
     }
   } catch (e){ /* 다음 주기에 재시도 */ }
 }
+/* 상태가 커지면(긴 글 여러 개) 모바일 데이터를 아끼도록 주기를 늘린다 */
+let lastPayload = 0;
+function pollDelay(){
+  if (lastPayload > 400000) return 15000;
+  if (lastPayload > 150000) return 10000;
+  if (lastPayload > 60000) return 6000;
+  return 4000;
+}
 function startPolling(){
-  if (pollTimer) clearInterval(pollTimer);
-  pollTimer = setInterval(()=>{ if (document.visibilityState === 'visible') pollOnce(); }, 4000);
+  stopPolling();
+  const tick = async ()=>{
+    if (document.visibilityState === 'visible') await pollOnce();
+    pollTimer = setTimeout(tick, pollDelay());
+  };
+  pollTimer = setTimeout(tick, pollDelay());
   document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'visible') pollOnce(); });
 }
+function stopPolling(){ if (pollTimer){ clearTimeout(pollTimer); pollTimer = null; } }
 function remoteEmpty(st){
   return !st || !st.office || !st.office.agents || Object.keys(st.office.agents).length === 0;
 }
@@ -477,26 +500,26 @@ async function connectFirebase(url){
 async function dbSet(path, value){
   if (store.mode === 'firebase') return store.fb.set(path, value);
   localSet(path, value);
-  if (store.mode === 'api') queueOp({ path, value });
+  if (store.mode === 'api') return queueQuiet({ path, value });
 }
 async function dbUpdate(path, obj){
   if (store.mode === 'firebase') return store.fb.update(path, obj);
   const cur = pathGet(store.data, path) || {};
   const next = { ...cur, ...obj };
   localSet(path, next);
-  if (store.mode === 'api') queueOp({ path, value: next });
+  if (store.mode === 'api') return queueQuiet({ path, value: next });
 }
 async function dbRemove(path){
   if (store.mode === 'firebase') return store.fb.set(path, null);
   localSet(path, null);
-  if (store.mode === 'api') queueOp({ path, del: true });
+  if (store.mode === 'api') return queueQuiet({ path, del: true });
 }
 async function dbPush(path, value){
   if (store.mode === 'firebase') return store.fb.push(path, value);
   const key = uid('k');
   const cur = pathGet(store.data, path) || {};
   localSet(path, { ...cur, [key]: value });
-  if (store.mode === 'api') queueOp({ path: path + '/' + key, value });
+  if (store.mode === 'api') return queueQuiet({ path: path + '/' + key, value });
   return key;
 }
 async function dbGet(path){
@@ -810,6 +833,23 @@ function msgArray(messages){
     .map(([id,m])=>({ id, ...m }))
     .sort((a,b)=> String(a.ts||'').localeCompare(String(b.ts||'')));
 }
+/* 긴 글은 말풍선에 앞부분만 보여 주고 「계속 보기」로 펼친다.
+   50,000자 메시지가 여러 개 쌓여도 모바일에서 스크롤이 버벅이지 않게. */
+const DISPLAY_LIMIT = 1200;
+const FULLTEXT = new Map();      // msgId -> 펼친 전체 텍스트
+function msgTextHTML(m){
+  const raw = String(m.text || '');
+  if (!raw.trim()) return '';
+  if (FULLTEXT.has(m.id)){
+    return `<div class="msg-bubble">${esc(FULLTEXT.get(m.id))}` +
+      `<button class="msg-more" type="button" data-fold="1">접기</button></div>`;
+  }
+  if (raw.length > DISPLAY_LIMIT){
+    return `<div class="msg-bubble is-clipped">${esc(raw.slice(0, DISPLAY_LIMIT))}` +
+      `<button class="msg-more" type="button" data-more="1">계속 보기 · 전체 ${raw.length.toLocaleString('ko-KR')}자</button></div>`;
+  }
+  return `<div class="msg-bubble">${esc(raw)}</div>`;
+}
 function renderChat(messages){
   const box = $('#chat');
   if (!box) return;
@@ -831,7 +871,7 @@ function renderChat(messages){
       <div class="msg-avatar ${who.cls}" title="${esc(who.name)}">${esc(who.emoji)}</div>
       <div class="msg-main">
         <div class="msg-meta"><span class="msg-name">${esc(who.name)}</span><span>${esc(fmtTime(m.ts))}</span></div>
-        ${String(m.text || '').trim() ? `<div class="msg-bubble">${esc(m.text)}</div>` : ''}
+        ${msgTextHTML(m)}
         ${atts.map(a=>attCardHTML(a)).join('')}
       </div>
       <button class="msg-del" type="button" data-del="${esc(m.id)}" aria-label="삭제">✕</button>
@@ -909,6 +949,47 @@ function submitComposer(){
   if (!form) return;
   if (typeof form.requestSubmit === 'function') form.requestSubmit();
   else form.dispatchEvent(new Event('submit', { bubbles:true, cancelable:true }));
+}
+
+/* 글자 수 표시 — 500자부터는 지금 몇 자인지 보여 준다 (길이 제한은 없음) */
+const COMPOSER_HINT = 'Enter · Shift+Enter = 줄바꿈 / Ctrl·⌘+Enter = 전송 · 글 길이 제한 없음';
+function updateComposerCount(){
+  const el = $('#msgInput'), hint = $('#msgHint');
+  if (!el || !hint) return;
+  const n = el.value.length;
+  hint.textContent = n >= 500
+    ? `${n.toLocaleString('ko-KR')}자 · Enter·Shift+Enter 줄바꿈 / Ctrl·⌘+Enter 전송`
+    : COMPOSER_HINT;
+  hint.classList.toggle('is-counting', n >= 500);
+}
+function onComposerInput(){ autoGrowComposer(); updateComposerCount(); }
+
+/* 모바일 키보드·안전영역 처리
+   - --topbar-h : 상단 고정 높이(탭바가 그 밑에 붙게)
+   - --kb : 키보드가 가린 높이 (입력창이 키보드 뒤로 숨지 않게 끌어올림) */
+function setupViewport(){
+  const root = document.documentElement;
+  const topbar = $('.topbar');
+  const setTop = ()=>{
+    if (!topbar) return;
+    const h = Math.round(topbar.getBoundingClientRect().height);
+    if (h > 0) root.style.setProperty('--topbar-h', h + 'px');
+  };
+  setTop();
+  window.addEventListener('resize', setTop);
+  window.addEventListener('orientationchange', ()=>setTimeout(setTop, 300));
+  if (window.ResizeObserver && topbar){ try { new ResizeObserver(setTop).observe(topbar); } catch(e){} }
+
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const apply = ()=>{
+    const kb = Math.max(0, Math.round(window.innerHeight - vv.height));
+    root.style.setProperty('--kb', (kb > 80 ? kb : 0) + 'px');
+    document.body.classList.toggle('kb-open', kb > 80);
+  };
+  vv.addEventListener('resize', apply);
+  vv.addEventListener('scroll', apply);
+  apply();
 }
 
 /* ------------------------------------------------------------
@@ -1471,6 +1552,7 @@ async function reconnect({ api: apiVal, fb: fbVal }){
    13. 정적 UI 연결
 ------------------------------------------------------------ */
 function wireStaticUI(){
+  setupViewport();
   // 탭
   $$('.tab').forEach(b=>b.addEventListener('click', ()=>switchTab(b.dataset.tab)));
   // 뷰 토글
@@ -1498,14 +1580,16 @@ function wireStaticUI(){
   // 메시지 입력창 — Enter·Shift+Enter 는 줄바꿈, Ctrl/⌘+Enter 만 전송
   const msgInput = $('#msgInput');
   if (msgInput){
-    msgInput.addEventListener('input', autoGrowComposer);
+    msgInput.addEventListener('input', onComposerInput);
     msgInput.addEventListener('keydown', e=>{
       if (e.key === 'Enter' && !e.isComposing && (e.ctrlKey || e.metaKey)){
         e.preventDefault();
         submitComposer();
       }
     });
-    autoGrowComposer();
+    // 모바일 키보드가 올라올 때 입력창이 가리지 않게 한 번 더 끌어 올린다
+    msgInput.addEventListener('focus', ()=>{ setTimeout(()=>{ try { msgInput.scrollIntoView({ block:'nearest' }); } catch(e){} }, 250); });
+    onComposerInput();
   }
 
   // 메시지 전송 (첨부가 있으면 먼저 Drive 에 올리고 주소를 같이 저장)
@@ -1531,12 +1615,22 @@ function wireStaticUI(){
       }
       setComposerBusy(false);
     }
-    input.value = '';
-    pendingMsgFile = null;
-    renderMsgAttachStage();
-    autoGrowComposer();
-    await sendMessage(text, attachment);
-    if (attachment) toast('파일을 함께 보냈어요');
+    // 보내는 동안 입력창을 잠그고, 실패하면 쓴 글을 돌려준다
+    setComposerBusy(true, '보내는 중…');
+    try {
+      await sendMessage(text, attachment);
+      input.value = '';
+      pendingMsgFile = null;
+      renderMsgAttachStage();
+      if (attachment) toast('파일을 함께 보냈어요');
+    } catch (err){
+      console.error(err);
+      if (!input.value) input.value = text;
+      toast('전송하지 못했어요 · 글이 그대로 남아 있어요 (' + text.length.toLocaleString('ko-KR') + '자)');
+    } finally {
+      setComposerBusy(false);
+      onComposerInput();
+    }
   });
   // 📎 첨부 — 숨긴 파일 선택창을 연다
   $('#msgAttachBtn').addEventListener('click', ()=>{
@@ -1553,12 +1647,30 @@ function wireStaticUI(){
     $('#msgInput').focus({ preventScroll: true });
   });
 
-  // 메시지 삭제
+  // 메시지 삭제 / 긴 글 접기·펼치기
   $('#chat').addEventListener('click', e=>{
+    const fold = e.target.closest('[data-more],[data-fold]');
+    if (fold){
+      const msgEl = fold.closest('.msg');
+      const id = msgEl && msgEl.dataset.id;
+      if (!id) return;
+      if (fold.hasAttribute('data-fold')) FULLTEXT.delete(id);
+      else FULLTEXT.set(id, String((S.messages[id] || {}).text || ''));
+      renderChat(S.messages);
+      try {
+        const sel = window.CSS && CSS.escape ? `.msg[data-id="${CSS.escape(id)}"]` : null;
+        const el = sel && $(sel);
+        if (el) el.scrollIntoView({ block:'center' });
+      } catch (err) {}
+      return;
+    }
     const del = e.target.closest('[data-del]');
     if (!del) return;
     const id = del.dataset.del;
-    confirmModal('이 메시지를 지울까요?', '지우기', async ()=>{ await dbRemove('office/messages/' + id); });
+    confirmModal('이 메시지를 지울까요?', '지우기', async ()=>{
+      FULLTEXT.delete(id);
+      await dbRemove('office/messages/' + id);
+    });
   });
 
   // 작업실
