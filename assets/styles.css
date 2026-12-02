@@ -648,6 +648,16 @@ body.kb-open .composer-hint{display:none}
 .ac-label{font-size:10.5px;font-weight:800;color:var(--ink-mute);letter-spacing:.2px}
 .ac-value{font-size:13px;font-weight:700;color:var(--ink);word-break:break-word}
 .ac-value.room{color:var(--wood-dark)}
+.ac-role{
+  display:inline-flex;align-items:center;gap:4px;
+  font-size:12px;font-weight:900;padding:3px 10px;border-radius:999px;
+  background:#F3E9DB;color:#6B5443;
+}
+.ac-role.oi{background:#E6F6FB;color:#26768F}
+.ac-role.oi2{background:#FDEDE6;color:#A9552F}
+.ac-role.hobak{background:#FBF1DD;color:#95621A}
+.ac-role.pimang{background:#EDF7E3;color:#3E7030}
+.ac-role.agent{background:#F3E9DB;color:#6B5443}
 .ac-actions{display:flex;gap:6px;margin-top:2px}
 .mini-btn{
   flex:1;padding:8px 10px;border-radius:11px;font-size:12px;font-weight:800;

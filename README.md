@@ -17,7 +17,7 @@
 | 🗺️ 오피스 맵 | 클레이 뷰 / 기본(2D) 뷰 토글, 움직임 ON·OFF, 방 배지 4개(대회의실·지휘실·작업실·라운지), 비서 캐릭터와 온라인 점. 방이나 캐릭터를 누르면 상세 모달 |
 | 💬 회의실 | 은찬·차니·오이·당근·호박·피망 중 내 이름을 고르고 메시지 작성/조회, 삭제, **📎 파일 첨부**(사진·PDF·문서 5MB 이하) — 입력창은 Enter·Shift+Enter 로 줄바꿈, Ctrl/⌘+Enter 로 전송, 글 길이 제한 없음 |
 | 📋 작업실 | 진행 중 · 대기 · 완료 3열 보드, 담당자(은찬/차니/오이/당근/호박/피망), 추가·수정·상태변경·삭제, **📎 파일 첨부(여러 개)** |
-| 📊 비서현황 | 비서별 현재 방·하는 일·ON/OFF 실시간 토글, 방 이동 |
+| 📊 비서현황 | 비서별 역할·현재 방·하는 일·ON/OFF 실시간 토글, 방 이동 |
 | ⚡ AI한도 | 비서별 사용량/한도 바, 리셋 시간과 메모 |
 | 📝 메모 | 공동 메모장 추가·수정·삭제 |
 
@@ -60,7 +60,7 @@ curl -sL "$BASE?op=get"
 (`Content-Type: text/plain` 이라 CORS 프리플라이트가 없습니다.)
 
 ```sh
-# 비서 상태 바꾸기
+# 비서 상태 바꾸기 (role = 비서현황 카드의 역할 줄, 없으면 역할 줄 숨김)
 curl -sL "$BASE" -H 'Content-Type: text/plain' \
   --data-binary '{"op":"patch","path":"office/agents/oi","value":{"name":"오이","owner":"은찬","kind":"oi","emoji":"🥒","room":"작업실","doing":"메일 정리 중","online":true}}'
 
@@ -136,7 +136,7 @@ curl -sL --get "$BASE" \
 ### 데이터 구조
 ```
 office
-  agents/{oi|oi2|hobak|pimang|...}   { name, owner, kind, emoji, room, doing, online, updatedAt }
+  agents/{oi|oi2|hobak|pimang|...}   { name, owner, kind, emoji, role, room, doing, online, updatedAt }
   tasks/{id}            { title, note, status: doing|todo|done, assignee, attachments: [첨부...], createdAt, updatedAt }
   messages/{id}         { role, text, ts, attachment: 첨부 }
   limits/{id}           { agent, used, total, resetAt, memo, updatedAt }
@@ -146,7 +146,8 @@ meta                    { createdAt, version }
 - `room`: 대회의실 · 지휘실 · 작업실 · 라운지
 - `role`: 은찬 · 차니 · 오이 · 당근 · 호박 · 피망
 - `kind`: oi · oi2 · hobak · pimang · agent (캐릭터 색이 갈립니다)
-- 🎃호박(`hobak`)·🫑피망(`pimang`)은 새로 들어올 AI 를 위한 자리입니다(owner `공용`, room 지휘실·작업실). 상태만 바꾸면 바로 합류한 것처럼 보입니다.
+- `role`: 비서현황 카드에 뜨는 역할 한 줄 (예: 🎃호박 `순찰·감시`, 🫑피망 `수집·조사`). 비어 있으면 역할 줄을 숨깁니다.
+- 🎃호박(`hobak`)·🫑피망(`pimang`)은 4인 체제의 순찰·감시 · 수집·조사 담당입니다(지휘실·작업실 자리). 상태만 바꾸면 바로 합류한 것처럼 보입니다.
 - `attachment`: 회의실 메시지 1개당 1개(사진·PDF·문서 등, 5MB 이하)
 - `attachments`: 작업 카드에 여러 개. 빈 배열이면 첨부 없음
 
