@@ -116,8 +116,8 @@ const SEED = {
   agents: {
     oi:   { name:'오이', owner:'은찬', kind:'oi', emoji:'🥒', room:'지휘실', doing:'오늘 일정과 메일 정리', online:true,  updatedAt:'' },
     oi2:  { name:'당근', owner:'차니', kind:'oi2', emoji:'🥕', room:'작업실', doing:'자료 조사 중', online:true, updatedAt:''  },
-    hobak:  { name:'호박', owner:'공용', kind:'hobak',  emoji:'🎃', room:'지휘실', doing:'새 자리 · 연결 대기', online:true, updatedAt:'' },
-    pimang: { name:'피망', owner:'공용', kind:'pimang', emoji:'🫑', room:'작업실', doing:'새 자리 · 연결 대기', online:true, updatedAt:'' },
+    hobak:  { name:'호박', owner:'공용', kind:'hobak',  emoji:'🎃', role:'순찰·감시', room:'지휘실', doing:'새 자리 · 연결 대기', online:true, updatedAt:'' },
+    pimang: { name:'피망', owner:'공용', kind:'pimang', emoji:'🫑', role:'수집·조사', room:'작업실', doing:'새 자리 · 연결 대기', online:true, updatedAt:'' },
     w1:   { name:'서기 에이전트', owner:'공용', kind:'agent', emoji:'📝', room:'작업실', doing:'문서 정리 대기', online:true, updatedAt:'' },
     w2:   { name:'리서치 에이전트', owner:'공용', kind:'agent', emoji:'🔎', room:'라운지', doing:'충전 중', online:false, updatedAt:'' },
   },
@@ -729,7 +729,7 @@ function renderMap(){
       el.style.left = (slot[0] + (i >= room.slots.length ? 6 : 0)) + '%';
       el.style.top  = (slot[1] + (i >= room.slots.length ? 6 : 0)) + '%';
       el.innerHTML = `
-        <button class="char-btn" type="button" title="${esc(a.name)} · ${esc(room.name)}">
+        <button class="char-btn" type="button" title="${esc(a.name)}${a.role ? ' · ' + esc(a.role) : ''} · ${esc(room.name)}">
           <span class="char-body ${esc(a.kind || 'agent')}">${esc(agentEmoji(a))}<i class="char-dot ${a.online?'on':''}"></i></span>
           <span class="char-name">${esc(a.name)}</span>
         </button>`;
@@ -982,6 +982,7 @@ function renderAgents(){
         </div>
         <button class="ac-toggle ${a.online?'':'off'}" type="button" data-act="toggle" data-id="${esc(a.id)}">${a.online?'ON':'OFF'}</button>
       </div>
+      ${a.role ? `<div class="ac-row"><span class="ac-label">역할</span><span class="ac-value"><span class="ac-role ${esc(a.kind || 'agent')}">${esc(a.role)}</span></span></div>` : ''}
       <div class="ac-row"><span class="ac-label">현재 방</span><span class="ac-value room">${esc(roomEmoji(a.room))} ${esc(a.room||'—')}</span></div>
       <div class="ac-row"><span class="ac-label">하고 있는 일</span><span class="ac-value">${esc(a.doing||'대기 중')}</span></div>
       <div class="ac-actions">
@@ -1151,6 +1152,9 @@ function openAgentModal(agentId){
           </select>
         </div>
       </div>
+      <div class="field"><label>역할</label>
+        <input id="agRole" type="text" value="${esc(a.role||'')}" placeholder="예: 순찰·감시 · 수집·조사" maxlength="24" />
+      </div>
       <div class="field"><label>하고 있는 일</label>
         <input id="agDoing" type="text" value="${esc(a.doing||'')}" placeholder="예: 오늘 일정 정리" maxlength="80" />
       </div>
@@ -1163,8 +1167,9 @@ function openAgentModal(agentId){
         const room = $('#agRoom').value;
         const online = $('#agOnline').value === '1';
         const doing = $('#agDoing').value.trim();
+        const role = $('#agRole').value.trim();
         closeModal();
-        await dbUpdate(`office/agents/${agentId}`, { room, online, doing, updatedAt: nowISO() });
+        await dbUpdate(`office/agents/${agentId}`, { room, online, doing, role, updatedAt: nowISO() });
         toast('비서 상태를 저장했어요');
       };
     }
