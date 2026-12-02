@@ -877,7 +877,7 @@ body.kb-open .composer-hint{display:none}
   .char-body{width:36px;height:36px;font-size:16px}
   .char-name{font-size:9.5px}
   .room-badge{padding:6px 10px;font-size:11.5px;gap:4px}
-  .chat{max-height:50vh}
+  .chat{max-height:calc(50vh - 72px)}
   .msg{max-width:94%}
   .foot{font-size:11px}
   /* iOS 는 16px 미만 입력창을 누르면 화면을 확대해 레이아웃이 깨져 보인다 */
@@ -890,7 +890,7 @@ body.kb-open .composer-hint{display:none}
   .toast-wrap{bottom:calc(16px + var(--kb, 0px) + env(safe-area-inset-bottom, 0px))}
 }
 /* 키보드가 올라오면 채팅 영역을 줄여 입력창과 겹치지 않게 */
-body.kb-open .chat{max-height:min(50vh, calc(100vh - var(--kb, 0px) - 300px))}
+body.kb-open .chat{max-height:min(calc(50vh - 72px), calc(100vh - var(--kb, 0px) - 380px))}
 @media (max-width:380px){
   .tab-label{font-size:11.5px}
   .char-body{width:32px;height:32px;font-size:14px}
