@@ -21,7 +21,17 @@
 | ⚡ AI한도 | 비서별 사용량/한도 바, 리셋 시간과 메모 |
 | 📝 메모 | 공동 메모장 추가·수정·삭제 |
 
-우상단 배지가 **🟢 실시간 연결**이면 두 사람이 같은 데이터를 보고 있습니다(4초 간격 동기화). 배지를 누르면 설정 창.
+우상단 배지가 **🟢 실시간 연결**이면 두 사람이 같은 데이터를 보고 있습니다(상태가 작을 땐 4초 간격 동기화 · 커지면 6~15초). 배지를 누르면 설정 창.
+
+### 📱 모바일
+- 390×844(iPhone 기준)에서 썸네일·입력창·보내기·📎·줄바꿈·삭제까지 동작 확인
+- 입력창·모달 입력란은 16px 고정 — iOS 가 입력할 때 화면을 저절로 확대해 레이아웃이 깨지는 문제 방지
+- 키보드가 올라오면 `visualViewport` 로 `--kb` 를 계산해 입력창을 키보드 위로 올리고, 채팅 영역을 줄임 (하단 안전영역 `env(safe-area-inset-bottom)` 포함)
+- 터치 기기에서는 hover 가 없어서 메시지 삭제 ✕ 를 늘 보이게 (누르면 확인 창)
+- 긴 글은 1,200자부터 접어 「계속 보기」 · 입력창은 500자부터 글자 수 표시
+- 캐시 : 자산 주소에 `?v=` 버전을 붙여 둠 → 고쳤을 때 `index.html` 의 버전을 올리면 기존 휴대폰 캐시가 바뀜
+
+스크린샷: `work/pickle-office-shots/room-mobile.png`
 
 ---
 
@@ -30,11 +40,15 @@
 ### 지금 쓰는 것 — Google Apps Script 웹 앱
 - 주소: `assets/firebase-config.js` 의 `window.PICKLE_API`
   (`https://script.google.com/macros/s/AKfy…/exec`)
-- 서버 코드: [`server/Code.gs`](server/Code.gs) — 상태를 스크립트 속성에 8KB 청크로 저장
+- 서버 코드: [`server/Code.gs`](server/Code.gs) + [`server/Storage.gs`](server/Storage.gs)
+  - 전체 상태(JSON)는 은찬 님 Drive 의 **`pickle-office-files/pickle-office-db.json`** 한 파일에 저장 (v5~)
+  - 읽기는 `CacheService` 캐시(gzip)를 먼저 보고, 없으면 Drive 파일을 읽음
+  - 예전(v3) 스크립트 속성 8KB 청크는 첫 실행 때 자동으로 Drive 파일로 옮겨짐 (속성은 그대로 남아 있음 · 지워도 됨)
+  - **글 길이 제한 없음** — 50,000자·60,000자 메시지도 그대로 저장·조회되는 것을 확인 (Drive 파일은 크기 한도가 사실상 없음)
 - 실행 계정: 은찬 님 Google 계정 / 액세스: **모든 사용자**
 
 > ⚠️ 주소를 아는 사람은 누구나 읽고 쓸 수 있습니다(비밀번호 없음). 두 사람만 쓰는 내부 도구 전제입니다.
-> 다른 곳으로 옮기려면 새 Apps Script 프로젝트에 `server/Code.gs`를 붙이고
+> 다른 곳으로 옮기려면 새 Apps Script 프로젝트에 `server/Code.gs`와 `server/Storage.gs`를 **둘 다** 붙이고
 > 배포 → 웹 앱(실행: 나, 액세스: 모든 사용자) 후 주소를 `firebase-config.js`에 넣으면 됩니다.
 
 ### 선택 — Firebase Realtime Database
@@ -55,9 +69,13 @@ curl -sL "$BASE?op=get"
 
 ### 쓰기 — 경로에 값 저장 (PATCH)
 
-긴 글은 **POST 본문**으로 보냅니다. GET 쿼리스트링은 URL 길이 제한(수천 자 → HTTP 400)에 걸려
+긴 글은 **POST 본문**으로 보냅니다. GET 쿼리스트링은 URL 길이 제한(한글 2,500자쯤부터 HTTP 400)에 걸려
 긴 메시지가 저장되지 않으므로, **메시지는 항상 POST 로** 보내는 쪽을 권합니다.
 (`Content-Type: text/plain` 이라 CORS 프리플라이트가 없습니다.)
+
+> 📏 길이: 서버·페이지 모두 글자 수 제한이 없습니다. 회의실은 50,000자 메시지를 실제로 전송·저장·재조회해 확인했습니다.
+> 페이지에서는 1,200자를 넘는 말풍선을「계속 보기 · 전체 N자」로 접어 보여 주고, 상태가 커지면 동기화 주기를 4초→10~15초로 늘려
+> 모바일 데이터를 아낍니다.
 
 ```sh
 # 비서 상태 바꾸기 (role = 비서현황 카드의 역할 줄, 없으면 역할 줄 숨김)
@@ -165,5 +183,6 @@ assets/app.js              동기화·렌더링 (Apps Script API ↔ Firebase �
 assets/firebase-config.js  저장소 주소 한 줄 설정
 assets/office-clay.png     클레이 오피스 배경 (원본)
 assets/office-clay.jpg     같은 이미지 저용량본 (실제 로딩용)
-server/Code.gs             무료 JSON 저장소 (Apps Script 웹 앱)
+server/Code.gs             무료 JSON 저장소 (Apps Script 웹 앱 · doGet/doPost/patch/del/upload)
+server/Storage.gs          상태 저장 (Drive JSON 파일 + 캐시 · readState/writeState)
 ```

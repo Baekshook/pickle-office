@@ -447,7 +447,10 @@ function startPolling(){
     pollTimer = setTimeout(tick, pollDelay());
   };
   pollTimer = setTimeout(tick, pollDelay());
-  document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'visible') pollOnce(); });
+  if (!startPolling.bound){
+    startPolling.bound = true;
+    document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'visible') pollOnce(); });
+  }
 }
 function stopPolling(){ if (pollTimer){ clearTimeout(pollTimer); pollTimer = null; } }
 function remoteEmpty(st){
