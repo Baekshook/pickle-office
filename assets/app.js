@@ -40,6 +40,77 @@ const ROLES = [
 const KIND_ORDER = { oi:0, oi2:1, hobak:2, pimang:3, agent:4 };
 const AI_NAMES = ROLES.filter(r=>r.kind !== 'user').map(r=>r.name);
 
+/* ------------------------------------------------------------
+   이름표 해석 — 메시지 role 이 한글 이름·id(oi, hobak…)·이모지 섞인
+   이름("🥒 오이")·옛 이름(오이2) 어느 형태로 와도 원래 썸네일을 찾는다.
+------------------------------------------------------------ */
+const ROLE_ALIASES = [
+  { keys:['은찬','고은찬','eunchan','koeunchan'], name:'은찬', emoji:'🙋', kind:'user' },
+  { keys:['차니','chani','chani93'],              name:'차니', emoji:'🧑', kind:'user' },
+  { keys:['오이','오이1','oi','oi1'],             name:'오이', emoji:'🥒', kind:'oi' },
+  { keys:['당근','오이2','oi2'],                  name:'당근', emoji:'🥕', kind:'oi2' },
+  { keys:['호박','hobak'],                       name:'호박', emoji:'🎃', kind:'hobak' },
+  { keys:['피망','pimang'],                      name:'피망', emoji:'🫑', kind:'pimang' },
+];
+const KIND_EMOJI = { oi:'🥒', oi2:'🥕', hobak:'🎃', pimang:'🫑', agent:'📝', user:'🧑' };
+/* 이모지가 이름표에 직접 들어 있는 경우 */
+const EMOJI_ROLE = { '🥒':'오이', '🥕':'당근', '🎃':'호박', '🫑':'피망', '🙋':'은찬', '🧑':'차니' };
+
+/* 소문자·공백·이모지·문장부호를 걷어낸 비교용 키 */
+function normRole(s){
+  return String(s == null ? '' : s)
+    .toLowerCase()
+    .replace(/[\uFE0F\u200D\u20E3]/g, '')
+    .replace(/[^0-9a-z\uAC00-\uD7A3]/g, '');
+}
+function avatarClassOf(info){
+  return 'av-' + (info.kind === 'user' ? (info.name === '차니' ? '차니' : '은찬') : (info.kind || 'agent'));
+}
+function roleInfo(role){
+  const raw = String(role == null ? '' : role).trim();
+  const key = normRole(raw);
+  let found = null;
+
+  // 1) 별칭 표에서 정확히 일치
+  if (key){
+    const hit = ROLE_ALIASES.find(r=>r.keys.includes(key));
+    if (hit) found = { name:hit.name, emoji:hit.emoji, kind:hit.kind };
+  }
+  // 2) office/agents 의 id·이름·kind 와 일치 (DB 에 새 비서가 늘어도 그대로 동작)
+  if (!found && key){
+    const entry = Object.entries(S.agents || {}).find(([id,a])=>{
+      if (!a) return false;
+      return normRole(id) === key || normRole(a.name) === key || normRole(a.kind) === key;
+    });
+    if (entry){
+      const [id,a] = entry;
+      found = { name:String(a.name || id), emoji:String(a.emoji || ''), kind:String(a.kind || 'agent') };
+    }
+  }
+  // 3) 이름에 다른 글자가 붙어 있어도 ("🥒 오이", "오이(은찬)") 한글 이름이 들어 있으면 그 이름
+  if (!found && key){
+    const hits = ROLE_ALIASES
+      .flatMap(r=>r.keys.filter(k=>/^[가-힣]{2,}$/.test(k)).map(k=>({ k, r })))
+      .filter(o=>key.includes(o.k))
+      .sort((a,b)=>b.k.length - a.k.length);
+    if (hits.length) found = { name:hits[0].r.name, emoji:hits[0].r.emoji, kind:hits[0].r.kind };
+  }
+  // 4) 이름표에 이모지가 직접 들어 있으면 그 이모지를 살린다
+  if (!found){
+    const em = Object.keys(EMOJI_ROLE).find(e=>raw.includes(e));
+    if (em){
+      const r = ROLE_ALIASES.find(x=>x.name === EMOJI_ROLE[em]);
+      if (r) found = { name:r.name, emoji:r.emoji, kind:r.kind };
+    }
+  }
+  if (found){
+    if (!found.emoji) found.emoji = KIND_EMOJI[found.kind] || '🙂';
+    return { name:found.name, emoji:found.emoji, kind:found.kind, cls:avatarClassOf(found) };
+  }
+  // 5) 정말 모르는 이름 — 이름은 그대로 두고 기본 아바타
+  return { name:raw || '알 수 없음', emoji:'🙂', kind:'agent', cls:'av-default' };
+}
+
 /* 첫 실행 씨앗 데이터 */
 const SEED = {
   agents: {
@@ -249,20 +320,40 @@ const api = {
     if (!j.ok) throw new Error(j.error || 'get 실패');
     return j.state || {};
   },
-  async patch(path, value){
-    const u = this.base + '?op=patch&path=' + encodeURIComponent(path) +
-              '&v=' + encodeURIComponent(JSON.stringify(value)) + '&_=' + Date.now();
-    const r = await fetch(u, { cache:'no-store' });
-    const j = await r.json();
-    if (!j.ok) throw new Error(j.error || 'patch 실패');
+  /* CORS 프리플라이트가 없도록 Content-Type: text/plain POST 로 보낸다.
+     GET 쿼리스트링은 URL 길이 제한(수천 자 → HTTP 400)에 걸려 긴 글이 저장되지 않는다. */
+  async post(body){
+    const r = await fetch(this.base, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    let j;
+    try { j = await r.json(); } catch (e){ throw new Error('응답을 읽지 못했어요'); }
+    if (!j || !j.ok) throw new Error((j && j.error) || '저장 실패');
     return true;
   },
+  async patch(path, value){
+    const v = value === undefined ? null : value;
+    const raw = JSON.stringify(v);
+    try {
+      return await this.post({ op: 'patch', path, value: v, v: raw });
+    } catch (e){
+      // 구 배포(GET 전용)응답이 와도 짧은 값은 살린다 — 긴 값은 잘리므로 GET 으로 보내지 않는다
+      if (raw.length > 1000) throw e;
+      const u = this.base + '?op=patch&path=' + encodeURIComponent(path) +
+                '&v=' + encodeURIComponent(raw) + '&_=' + Date.now();
+      const r = await fetch(u, { cache:'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || 'patch 실패');
+      return true;
+    }
+  },
   async del(path){
-    const u = this.base + '?op=del&path=' + encodeURIComponent(path) + '&_=' + Date.now();
-    const r = await fetch(u, { cache:'no-store' });
-    const j = await r.json();
-    if (!j.ok) throw new Error(j.error || 'del 실패');
-    return true;
+    return await this.post({ op: 'del', path });
   },
   /* 파일 업로드 — CORS 플리플라이트가 없도록 Content-Type: text/plain POST */
   async upload(file){
@@ -537,7 +628,7 @@ const S = { agents:{}, tasks:{}, messages:{}, limits:{}, memos:{}, me:'은찬', 
 
 let lastMsgKey = null;
 function subscribeAll(){
-  subscribe('office/agents', v=>{ S.agents = v || {}; renderMap(); renderAgents(); renderHeroStats(); });
+  subscribe('office/agents', v=>{ S.agents = v || {}; renderMap(); renderAgents(); renderHeroStats(); renderRoleBtns(); });
   subscribe('office/tasks', v=>{ S.tasks = v || {}; renderTasks(); });
   subscribe('office/messages', v=>{
     S.messages = v || {};
@@ -565,7 +656,9 @@ function switchTab(tab){
   if (tab === 'meeting'){
     clearUnread();
     setTimeout(scrollChatToEnd, 30);
-    $('#msgInput').focus({ preventScroll:true });
+    const inp = $('#msgInput');
+    if (inp) inp.focus({ preventScroll:true });
+    autoGrowComposer();
   }
   if (history.replaceState) history.replaceState(null, '', '#' + tab);
 }
@@ -637,7 +730,7 @@ function renderMap(){
       el.style.top  = (slot[1] + (i >= room.slots.length ? 6 : 0)) + '%';
       el.innerHTML = `
         <button class="char-btn" type="button" title="${esc(a.name)} · ${esc(room.name)}">
-          <span class="char-body ${a.kind || 'agent'}">${esc(a.emoji || '🥒')}<i class="char-dot ${a.online?'on':''}"></i></span>
+          <span class="char-body ${esc(a.kind || 'agent')}">${esc(agentEmoji(a))}<i class="char-dot ${a.online?'on':''}"></i></span>
           <span class="char-name">${esc(a.name)}</span>
         </button>`;
       el.querySelector('button').addEventListener('click', ()=>openAgentModal(a.id));
@@ -697,9 +790,19 @@ function initMapView(){
 ------------------------------------------------------------ */
 let unread = 0;
 function renderRoleBtns(){
-  $('#roleBtns').innerHTML = ROLES.map(r=>
-    `<button class="role-btn ${S.me===r.name?'active':''}" type="button" data-role="${esc(r.name)}">${r.emoji} ${esc(r.name)}</button>`
+  $('#roleBtns').innerHTML = roleChoices().map(r=>
+    `<button class="role-btn ${roleInfo(S.me).name===r.name?'active':''}" type="button" data-role="${esc(r.name)}">${esc(r.emoji)} ${esc(r.name)}</button>`
   ).join('');
+}
+/* 역할 버튼 — 기본 목록 + DB 에 새로 생긴 전용 비서(호박·피망 등)까지 */
+function roleChoices(){
+  const list = ROLES.map(r=>({ name:r.name, emoji:r.emoji, kind:r.kind }));
+  agentList().forEach(a=>{
+    if (!a || (a.kind === 'agent' || a.kind === 'user')) return;
+    const info = roleInfo(a.id || a.name);
+    if (info.name && !list.some(x=>x.name === info.name)) list.push({ name:info.name, emoji:info.emoji, kind:info.kind });
+  });
+  return list;
 }
 function msgArray(messages){
   return Object.entries(messages || {})
@@ -721,12 +824,13 @@ function renderChat(messages){
     const day = fmtDay(m.ts);
     const dayLine = day !== lastDay ? `<div class="day-sep" style="text-align:center;font-size:10.5px;font-weight:800;color:#B7A695;margin:6px 0 2px">${esc(day)}</div>` : '';
     lastDay = day;
-    const mine = m.role === S.me;
+    const mine = roleInfo(m.role).name === roleInfo(S.me).name;
+    const who = roleInfo(m.role);
     const atts = m.attachments ? (Array.isArray(m.attachments) ? m.attachments : [m.attachments]) : (m.attachment ? [m.attachment] : []);
     return dayLine + `<div class="msg ${mine?'me':''}" data-id="${esc(m.id)}">
-      <div class="msg-avatar av-${esc(m.role)}">${esc(roleEmoji(m.role))}</div>
+      <div class="msg-avatar ${who.cls}" title="${esc(who.name)}">${esc(who.emoji)}</div>
       <div class="msg-main">
-        <div class="msg-meta"><span class="msg-name">${esc(m.role)}</span><span>${esc(fmtTime(m.ts))}</span></div>
+        <div class="msg-meta"><span class="msg-name">${esc(who.name)}</span><span>${esc(fmtTime(m.ts))}</span></div>
         ${String(m.text || '').trim() ? `<div class="msg-bubble">${esc(m.text)}</div>` : ''}
         ${atts.map(a=>attCardHTML(a)).join('')}
       </div>
@@ -736,8 +840,7 @@ function renderChat(messages){
   if (nearBottom) scrollChatToEnd();
 }
 function roleEmoji(role){
-  const r = ROLES.find(x=>x.name === role);
-  return r ? r.emoji : '🙂';
+  return roleInfo(role).emoji;
 }
 function scrollChatToEnd(){
   const box = $('#chat');
@@ -752,9 +855,9 @@ function updateMsgBadge(){
 }
 
 async function sendMessage(text, attachment){
-  text = (text || '').trim();
+  text = (text || '').replace(/\r\n/g, '\n').replace(/\s+$/,'').replace(/^\s+/,'');
   if (!text && !attachment) return;
-  const msg = { role:S.me, text, ts:nowISO() };
+  const msg = { role:roleInfo(S.me).name, text, ts:nowISO() };
   if (attachment) msg.attachment = attachment;
   await dbPush('office/messages', msg);
 }
@@ -788,6 +891,24 @@ function setComposerBusy(on, label){
   if (btn){ btn.disabled = on; btn.textContent = on ? (label || '올리는 중…') : '보내기'; }
   if (attach) attach.disabled = on;
   if (input) input.disabled = on;
+}
+
+/* 입력한 만큼 입력창이 늘어난다 (최소 44px ~ 최대 260px, 그 이상은 내부 스크롤) */
+const COMPOSER_MIN = 44, COMPOSER_MAX = 260;
+function autoGrowComposer(){
+  const el = $('#msgInput');
+  if (!el) return;
+  el.style.height = 'auto';
+  const h = Math.min(Math.max(el.scrollHeight, COMPOSER_MIN), COMPOSER_MAX);
+  el.style.height = h + 'px';
+  el.style.overflowY = el.scrollHeight > COMPOSER_MAX ? 'auto' : 'hidden';
+}
+/* 전송 버튼과 Ctrl/⌘+Enter 가 같은 길을 지나게 한다 */
+function submitComposer(){
+  const form = $('#msgForm');
+  if (!form) return;
+  if (typeof form.requestSubmit === 'function') form.requestSubmit();
+  else form.dispatchEvent(new Event('submit', { bubbles:true, cancelable:true }));
 }
 
 /* ------------------------------------------------------------
@@ -854,7 +975,7 @@ function renderAgents(){
   grid.innerHTML = list.map(a=>`
     <div class="agent-card ${a.online?'':'offline'}" data-id="${esc(a.id)}">
       <div class="ac-top">
-        <div class="ac-av ${esc(a.kind || 'agent')}">${esc(a.emoji||'🥒')}</div>
+        <div class="ac-av ${esc(a.kind || 'agent')}">${esc(agentEmoji(a))}</div>
         <div class="ac-who">
           <div class="ac-name">${esc(a.name)}</div>
           <div class="ac-owner">${esc(a.owner||'')} 비서</div>
@@ -869,11 +990,15 @@ function renderAgents(){
       </div>
     </div>`).join('');
 }
+/* 비서 아바타 — office/agents 의 emoji, 없으면 이름표에서 해석 */
+function agentEmoji(a){
+  if (!a) return '🙂';
+  return String(a.emoji || '').trim() || roleInfo(a.name || a.id).emoji;
+}
 function roomEmoji(name){ const r = ROOMS.find(x=>x.name === name); return r ? r.emoji : '📍'; }
 function kindOf(name){
-  if (name === '오이2') return 'oi2';
-  const r = ROLES.find(x=>x.name === name);
-  return r && r.kind !== 'user' ? r.kind : 'agent';
+  const info = roleInfo(name);
+  return info.kind === 'user' ? 'agent' : (info.kind || 'agent');
 }
 
 /* ------------------------------------------------------------
@@ -894,7 +1019,7 @@ function renderLimits(){
     const cls = pct >= 85 ? 'low' : pct >= 60 ? 'warn' : '';
     return `<div class="limit-card" data-id="${esc(id)}">
       <div class="lc-top">
-        <div class="ac-av ${esc(kindOf(l.agent))}" style="width:34px;height:34px;flex-basis:34px;font-size:16px">${esc(l.agent === '오이2' ? '🥕' : roleEmoji(l.agent))}</div>
+        <div class="ac-av ${esc(kindOf(l.agent))}" style="width:34px;height:34px;flex-basis:34px;font-size:16px">${esc(roleInfo(l.agent).emoji)}</div>
         <span class="lc-name">${esc(l.agent)}</span>
         <span class="lc-owner">${pct}% 사용</span>
       </div>
@@ -988,7 +1113,7 @@ function openRoomModal(roomId){
       <div class="room-mem-list">
         ${mem.length ? mem.map(a=>`
           <div class="room-mem">
-            <div class="room-mem-av ${esc(a.kind || 'agent')}">${esc(a.emoji||'🥒')}</div>
+            <div class="room-mem-av ${esc(a.kind || 'agent')}">${esc(agentEmoji(a))}</div>
             <div>
               <div class="room-mem-name">${esc(a.name)}</div>
               <div class="room-mem-doing">${esc(a.doing||'대기 중')}</div>
@@ -1013,7 +1138,7 @@ function openAgentModal(agentId){
   const a = { id: agentId, ...(S.agents[agentId] || {}) };
   if (!a.name) return;
   openModal({
-    title: `${a.emoji||'🥒'} ${a.name}`,
+    title: `${agentEmoji(a)} ${a.name}`,
     body: `
       <div class="field-row">
         <div class="field"><label>현재 방</label>
@@ -1238,22 +1363,20 @@ function openSetupModal(){
       <div class="code-block"># 전체 읽기
 curl -sL "${base}?op=get"
 
-# 한 항목 쓰기 (PATCH)
-curl -sL --get "${base}" \\
-  --data-urlencode "op=patch" \\
-  --data-urlencode "path=office/agents/oi" \\
-  --data-urlencode 'v={"name":"오이","room":"작업실","online":true,"doing":"메일 정리"}'
+# 한 항목 쓰기 (PATCH) — 긴 글도 잘리지 않게 POST 본문으로 (권장)
+curl -sL "${base}" -H 'Content-Type: text/plain' \\
+  --data-binary '{"op":"patch","path":"office/agents/oi","value":{"name":"오이","room":"작업실","online":true,"doing":"메일 정리"}}'
 
-# 메시지 남기기
-curl -sL --get "${base}" \\
-  --data-urlencode "op=patch" \\
-  --data-urlencode "path=office/messages/m$(date +%s)" \\
-  --data-urlencode "v={\\"role\\":\\"당근\\",\\"text\\":\\"보고 완료\\",\\"ts\\":\\"$(date -u +%FT%TZ)\\"}"
+# 메시지 남기기 — \\n 으로 줄바꿈, 길이 제한 없음
+curl -sL "${base}" -H 'Content-Type: text/plain' \\
+  --data-binary "{\\"op\\":\\"patch\\",\\"path\\":\\"office/messages/m$(date +%s)\\",\\"value\\":{\\"role\\":\\"당근\\",\\"text\\":\\"보고 완료\\n둘째 줄도 그대로 저장됩니다\\",\\"ts\\":\\"$(date -u +%FT%TZ)\\"}}"
+
+# 짧은 값은 예전처럼 GET 으로도 됩니다 (수천 자가 넘으면 400 오류)
+curl -sL --get "${base}" --data-urlencode "op=patch" --data-urlencode "path=office/tasks/t9" --data-urlencode 'v={"status":"done"}'
 
 # 삭제
-curl -sL --get "${base}" \\
-  --data-urlencode "op=del" \\
-  --data-urlencode "path=office/tasks/t1"
+curl -sL "${base}" -H 'Content-Type: text/plain' \\
+  --data-binary '{"op":"del","path":"office/tasks/t1"}'
 
 # 파일 올리기 (첨부) — Drive 「pickle-office-files」에 저장되고 주소를 돌려줘요
 curl -sL "${base}" -H 'Content-Type: text/plain' \\
@@ -1372,6 +1495,19 @@ function wireStaticUI(){
     renderChat(S.messages);
   });
 
+  // 메시지 입력창 — Enter·Shift+Enter 는 줄바꿈, Ctrl/⌘+Enter 만 전송
+  const msgInput = $('#msgInput');
+  if (msgInput){
+    msgInput.addEventListener('input', autoGrowComposer);
+    msgInput.addEventListener('keydown', e=>{
+      if (e.key === 'Enter' && !e.isComposing && (e.ctrlKey || e.metaKey)){
+        e.preventDefault();
+        submitComposer();
+      }
+    });
+    autoGrowComposer();
+  }
+
   // 메시지 전송 (첨부가 있으면 먼저 Drive 에 올리고 주소를 같이 저장)
   $('#msgForm').addEventListener('submit', async e=>{
     e.preventDefault();
@@ -1398,6 +1534,7 @@ function wireStaticUI(){
     input.value = '';
     pendingMsgFile = null;
     renderMsgAttachStage();
+    autoGrowComposer();
     await sendMessage(text, attachment);
     if (attachment) toast('파일을 함께 보냈어요');
   });
@@ -1415,6 +1552,7 @@ function wireStaticUI(){
     renderMsgAttachStage();
     $('#msgInput').focus({ preventScroll: true });
   });
+
   // 메시지 삭제
   $('#chat').addEventListener('click', e=>{
     const del = e.target.closest('[data-del]');
@@ -1477,6 +1615,7 @@ function wireStaticUI(){
       body:`<p style="color:#4A3527;font-weight:600;font-size:13.5px;line-height:1.75">
         · 위에서 <b>내 이름</b>을 먼저 고르면 그 이름으로 말해요.<br/>
         · 메시지는 두 사람 화면에 바로 나타납니다.<br/>
+        · 입력창에서 <b>Enter·Shift+Enter 는 줄바꿈</b>, <b>Ctrl/⌘+Enter 는 전송</b>이에요. 길게 써도 입력창이 늘어나고, 글 길이 제한은 없습니다.<br/>
         · <b>📎 버튼</b>으로 사진·PDF·문서(5MB 이하)를 함께 보낼 수 있어요. 파일은 은찬 님 Drive 의 「pickle-office-files」 폴더에 올라가고, 말풍선 카드에서 열기·다운로드가 돼요.<br/>
         · 🥒오이·🥕당근·🎃호박·🫑피망은 첨부의 <code>downloadUrl</code> 로 파일 내용을 직접 읽을 수 있습니다.<br/>
         · 지우고 싶은 메시지는 말풍선에 마우스를 올리면 나오는 ✕를 누르세요.</p>`,

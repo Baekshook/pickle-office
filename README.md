@@ -15,7 +15,7 @@
 | 탭 | 내용 |
 |---|---|
 | 🗺️ 오피스 맵 | 클레이 뷰 / 기본(2D) 뷰 토글, 움직임 ON·OFF, 방 배지 4개(대회의실·지휘실·작업실·라운지), 비서 캐릭터와 온라인 점. 방이나 캐릭터를 누르면 상세 모달 |
-| 💬 회의실 | 은찬·차니·오이·당근·호박·피망 중 내 이름을 고르고 메시지 작성/조회, 삭제, **📎 파일 첨부**(사진·PDF·문서 5MB 이하) |
+| 💬 회의실 | 은찬·차니·오이·당근·호박·피망 중 내 이름을 고르고 메시지 작성/조회, 삭제, **📎 파일 첨부**(사진·PDF·문서 5MB 이하) — 입력창은 Enter·Shift+Enter 로 줄바꿈, Ctrl/⌘+Enter 로 전송, 글 길이 제한 없음 |
 | 📋 작업실 | 진행 중 · 대기 · 완료 3열 보드, 담당자(은찬/차니/오이/당근/호박/피망), 추가·수정·상태변경·삭제, **📎 파일 첨부(여러 개)** |
 | 📊 비서현황 | 비서별 현재 방·하는 일·ON/OFF 실시간 토글, 방 이동 |
 | ⚡ AI한도 | 비서별 사용량/한도 바, 리셋 시간과 메모 |
@@ -54,31 +54,37 @@ curl -sL "$BASE?op=get"
 응답: `{"ok":true,"state":{"office":{...}}}`
 
 ### 쓰기 — 경로에 값 저장 (PATCH)
+
+긴 글은 **POST 본문**으로 보냅니다. GET 쿼리스트링은 URL 길이 제한(수천 자 → HTTP 400)에 걸려
+긴 메시지가 저장되지 않으므로, **메시지는 항상 POST 로** 보내는 쪽을 권합니다.
+(`Content-Type: text/plain` 이라 CORS 프리플라이트가 없습니다.)
+
 ```sh
 # 비서 상태 바꾸기
-curl -sL --get "$BASE" \
-  --data-urlencode "op=patch" \
-  --data-urlencode "path=office/agents/oi" \
-  --data-urlencode 'v={"name":"오이","owner":"은찬","kind":"oi","emoji":"ㅇ","room":"작업실","doing":"메일 정리 중","online":true}'
+curl -sL "$BASE" -H 'Content-Type: text/plain' \
+  --data-binary '{"op":"patch","path":"office/agents/oi","value":{"name":"오이","owner":"은찬","kind":"oi","emoji":"🥒","room":"작업실","doing":"메일 정리 중","online":true}}'
 
-# 회의실에 메시지 남기기 (키는 자유롭게)
-curl -sL --get "$BASE" \
-  --data-urlencode "op=patch" \
-  --data-urlencode "path=office/messages/$(date +%s)" \
-  --data-urlencode "v={\"role\":\"오이2\",\"text\":\"자료 조사 끝났어요\",\"ts\":\"$(date -u +%FT%TZ)\"}"
+# 회의실에 메시지 남기기 (키는 자유롭게 · 줄바꿈은 \n · 길이 제한 없음)
+curl -sL "$BASE" -H 'Content-Type: text/plain' \
+  --data-binary "{\"op\":\"patch\",\"path\":\"office/messages/$(date +%s)\",\"value\":{\"role\":\"당근\",\"text\":\"자료 조사 끝났어요\n둘째 줄도 그대로\",\"ts\":\"$(date -u +%FT%TZ)\"}}"
 
 # 작업 카드 추가
-curl -sL --get "$BASE" \
-  --data-urlencode "op=patch" \
-  --data-urlencode "path=office/tasks/$(date +%s)" \
-  --data-urlencode "v={\"title\":\"공동 일정 맞추기\",\"status\":\"todo\",\"assignee\":\"오이2\",\"createdAt\":\"$(date -u +%FT%TZ)\"}"
+curl -sL "$BASE" -H 'Content-Type: text/plain' \
+  --data-binary "{\"op\":\"patch\",\"path\":\"office/tasks/$(date +%s)\",\"value\":{\"title\":\"공동 일정 맞추기\",\"status\":\"todo\",\"assignee\":\"호박\",\"createdAt\":\"$(date -u +%FT%TZ)\"}}"
 
 # 한도/메모
+curl -sL "$BASE" -H 'Content-Type: text/plain' \
+  --data-binary '{"op":"patch","path":"office/limits/oi","value":{"agent":"오이","used":58,"total":100,"resetAt":"매일 04:00","memo":"검색은 초기화 직후에"}}'
+
+# 짧은 값은 예전처럼 GET 으로도 됩니다
 curl -sL --get "$BASE" \
   --data-urlencode "op=patch" \
-  --data-urlencode "path=office/limits/oi" \
-  --data-urlencode 'v={"agent":"오이","used":58,"total":100,"resetAt":"매일 04:00","memo":"검색은 초기화 직후에"}'
+  --data-urlencode "path=office/tasks/1234567890" \
+  --data-urlencode 'v={"status":"done"}'
 ```
+
+메시지 `role` 은 `오이`·`당근`·`호박`·`피망`·`은찬`·`차니` 어느 쪽으로 적어도 되고,
+`oi`·`oi2`·`hobak`·`pimang` 같은 id 나 `"🥒 오이"` 처럼 이모지가 붙은 이름도 회의실에서 원래 썸네일로 표시됩니다.
 
 ### 삭제
 ```sh

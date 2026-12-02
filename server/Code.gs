@@ -1,8 +1,9 @@
 /** 은찬·차니 합동 비서실 — 무료 JSON 저장 웹앱 (v3)
  *  GET  ?op=get                       → {ok, state}
- *  GET  ?op=patch&path=a/b&v=<json>   → 경로에 값 저장
+ *  GET  ?op=patch&path=a/b&v=<json>   → 경로에 값 저장 (짧은 값용 · 긴 글은 POST 로)
  *  GET  ?op=del&path=a/b              → 경로 삭제
- *  POST {"op":"patch","path":...}     → (curl용) 같은 동작 · op 는 body 에 넣어도 됩니다
+ *  POST {"op":"patch","path":...,"value":...}  → 긴 글도 URL 길이 제한 없이 저장 (권장)
+ *  POST {"op":"del","path":...}                  → 삭제
  *  POST ?op=upload  또는  body.op="upload"  (Content-Type: text/plain, body = JSON)
  *       {"op":"upload","fileName":"a.png","mimeType":"image/png","data":"<base64 또는 dataURL>"}
  *       → Drive 「pickle-office-files」 폴더에 저장 후 {ok, file:{id,name,mimeType,size,viewUrl,downloadUrl}}
@@ -43,7 +44,10 @@ function handle(e){
         delPath(st, path);
       } else {
         var raw = p.v;
-        if (raw === undefined && bodyIn && bodyIn.value !== undefined) raw = JSON.stringify(bodyIn.value);
+        if (raw === undefined && bodyIn){
+          if (typeof bodyIn.v === 'string') raw = bodyIn.v;
+          else if (bodyIn.value !== undefined) raw = JSON.stringify(bodyIn.value);
+        }
         if (raw === undefined) return out({ ok: false, error: 'value required' });
         var val;
         try { val = JSON.parse(raw); } catch (err) { val = raw; }
