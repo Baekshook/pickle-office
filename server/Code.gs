@@ -1,5 +1,8 @@
-/** 은찬·차니 합동 비서실 — 무료 JSON 저장 웹앱 (v4)
- *  GET  ?op=get                       → {ok, state}
+/** 은찬·차니 합동 비서실 — 무료 JSON 저장 웹앱 (v5 · 공유 토큰 지원)
+ *  GET  ?op=ping                      → {ok, tokenRequired}   (토큰 없이 호출 가능)
+ *  GET  ?op=get&token=<TOKEN>          → {ok, state}
+ *  ※ 스크립트 속성 OFFICE_TOKEN 이 비어 있으면 토큰 검사 없이 예전처럼 동작합니다.
+ *    값이 들어 있는 순간부터 (ping 제외) 모든 op 에 올바른 token 이 필요합니다.
  *  GET  ?op=patch&path=a/b&v=<json>   → 경로에 값 저장 (짧은 값용 · 긴 글은 POST 로)
  *  GET  ?op=del&path=a/b              → 경로 삭제
  *  POST {"op":"patch","path":...,"value":...}  → 긴 글도 URL 길이 제한 없이 저장 (권장)
@@ -9,11 +12,29 @@
  *       → Drive 「pickle-office-files」 폴더에 저장 후 {ok, file:{id,name,mimeType,size,viewUrl,downloadUrl}}
  *  상태(전체 JSON)는 Drive 「pickle-office-files/pickle-office-db.json」 한 파일에 저장합니다.
  *  (저장 함수는 Storage.gs · 읽기는 CacheService 캐시를 먼저 봄)
- *  첨부 파일은 은찬 님 Google Drive 의 pickle-office-files 폴더에 저장되고
+ *  첨부 파일은 스크립트 소유자(차니) 드라이브의 pickle-office-files 폴더에 저장되고
  *  「링크가 있는 모든 사용자」 보기 권한으로 공유됩니다. (비서가 curl 로 바로 읽기 위함)
  */
 var P = PropertiesService.getScriptProperties();
 var FILE_FOLDER_NAME = 'pickle-office-files';
+var TOKEN_PROP = 'OFFICE_TOKEN';   // 스크립트 속성 > 프로젝트 설정 > 스크립트 속성 에 값을 넣으면 토큰 필수
+
+/* 토큰이 설정돼 있는지 (비어 있으면 검사 안 함 = 기존 동작 유지) */
+function tokenRequired(){
+  return String(P.getProperty(TOKEN_PROP) || '').trim() !== '';
+}
+/* 요청에서 토큰 꺼내기 — ?token=<값> 쿼리 또는 본문 {"token":"<값>"} (Apps Script 는 헤더를 못 봅니다) */
+function tokenFrom(e, p, bodyIn){
+  var t = '';
+  if (p && p.token) t = p.token;
+  if (!t && bodyIn && bodyIn.token) t = bodyIn.token;
+  return String(t || '').trim();
+}
+function tokenOk(e, p, bodyIn){
+  if (!tokenRequired()) return true;
+  var need = String(P.getProperty(TOKEN_PROP) || '').trim();
+  return tokenFrom(e, p, bodyIn) === need;
+}
 
 function doGet(e){ return handle(e); }
 function doPost(e){ return handle(e); }
@@ -24,6 +45,8 @@ function handle(e){
   try { bodyIn = JSON.parse((e.postData && e.postData.contents) || 'null'); } catch (err) { bodyIn = null; }
   if (!p.op && bodyIn && bodyIn.op) p.op = bodyIn.op;
   var op = p.op || 'get';
+  if (op === 'ping') return out({ ok: true, tokenRequired: tokenRequired(), version: 'v5-token' });
+  if (!tokenOk(e, p, bodyIn)) return out({ ok: false, error: 'unauthorized' });
   if (op === 'upload') return uploadFile(e);
   var lock = LockService.getScriptLock();
   try { lock.waitLock(8000); } catch (err) {}
@@ -72,6 +95,9 @@ function handle(e){
    → Drive 에 저장 + 링크 공유 + 열기/다운로드 주소 반환 */
 function uploadFile(e){
   var p = (e && e.parameter) || {};
+  var bodyTk = null;
+  try { bodyTk = JSON.parse((e.postData && e.postData.contents) || 'null'); } catch (err) { bodyTk = null; }
+  if (!tokenOk(e, p, bodyTk)) return out({ ok: false, error: 'unauthorized' });
   var lock = LockService.getScriptLock();
   try { lock.waitLock(20000); } catch (err) {}
   try {

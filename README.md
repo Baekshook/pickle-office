@@ -41,13 +41,17 @@
 - 주소: `assets/firebase-config.js` 의 `window.PICKLE_API`
   (`https://script.google.com/macros/s/AKfy…/exec`)
 - 서버 코드: [`server/Code.gs`](server/Code.gs) + [`server/Storage.gs`](server/Storage.gs)
-  - 전체 상태(JSON)는 은찬 님 Drive 의 **`pickle-office-files/pickle-office-db.json`** 한 파일에 저장 (v5~)
+  - 전체 상태(JSON)는 차니 님 Drive 의 **`pickle-office-files/pickle-office-db.json`** 한 파일에 저장 (v5~)
   - 읽기는 `CacheService` 캐시(gzip)를 먼저 보고, 없으면 Drive 파일을 읽음
   - 예전(v3) 스크립트 속성 8KB 청크는 첫 실행 때 자동으로 Drive 파일로 옮겨짐 (속성은 그대로 남아 있음 · 지워도 됨)
   - **글 길이 제한 없음** — 50,000자·60,000자 메시지도 그대로 저장·조회되는 것을 확인 (Drive 파일은 크기 한도가 사실상 없음)
-- 실행 계정: 은찬 님 Google 계정 / 액세스: **모든 사용자**
+- 실행 계정: 차니 님 Google 계정(`ecgo0106@gmail.com`) / 액세스: **모든 사용자**
 
-> ⚠️ 주소를 아는 사람은 누구나 읽고 쓸 수 있습니다(비밀번호 없음). 두 사람만 쓰는 내부 도구 전제입니다.
+> 🔑 **공유 토큰 (선택)** — 스크립트 속성 `OFFICE_TOKEN` 에 값을 넣으면 `op=ping` 을 뺀 모든 호출이 같은 토큰을 요구합니다.
+> 토큰은 `?token=<값>` 쿼리나 POST 본문 `{"token":"<값>"}` 으로 보내고, 페이지는 ⚙️ 설정 → **공유 토큰** 칸에 넣은 값
+> (그 기기 `localStorage` 에만 저장 · 소스에는 없음)을 자동으로 붙입니다. 속성을 비우면 예전처럼 토큰 없이 동작합니다.
+
+> ⚠️ 주소를 아는 사람은 누구나 읽고 쓸 수 있습니다(토큰을 켜기 전에는 비밀번호 없음). 두 사람만 쓰는 내부 도구 전제입니다.
 > 다른 곳으로 옮기려면 새 Apps Script 프로젝트에 `server/Code.gs`와 `server/Storage.gs`를 **둘 다** 붙이고
 > 배포 → 웹 앱(실행: 나, 액세스: 모든 사용자) 후 주소를 `firebase-config.js`에 넣으면 됩니다.
 
@@ -130,7 +134,7 @@ curl -sL "$BASE" -H 'Content-Type: text/plain' \
   "previewUrl":"https://drive.google.com/thumbnail?id=<id>&sz=w600"
 }}
 ```
-- 저장 위치: 은찬 님 Google Drive 의 **`pickle-office-files` 폴더** (없으면 자동 생성)
+- 저장 위치: 차니 님 Google Drive 의 **`pickle-office-files` 폴더** (없으면 자동 생성)
 - 공유: **링크가 있는 모든 사용자(보기)** — 로그인 없이 `downloadUrl` 로 내용을 읽을 수 있습니다.
 - 앱은 파일을 먼저 올리고, 받은 `file` 객체를 메시지/작업에 그대로 저장합니다.
 

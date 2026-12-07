@@ -13,6 +13,7 @@ const ME_KEY = 'pickle-office-me-v1';
 const LS_KEY = 'pickle-office-state-v1';
 const VIEW_KEY = 'pickle-office-view-v1';
 const MOTION_KEY = 'pickle-office-motion-v1';
+const TK_KEY = 'pickle-office-token-v1';   // 공유 토큰 (이 기기에만 저장)
 
 /* 오피스 맵 방 정의 — x/y 는 클레이 이미지 위 백분율 좌표 */
 const ROOMS = [
@@ -314,7 +315,8 @@ function seedPayload(){
 const api = {
   base: '',
   async get(){
-    const r = await fetch(this.base + '?op=get&_=' + Date.now(), { cache:'no-store' });
+    const tk = apiToken();
+    const r = await fetch(this.base + '?op=get&_=' + Date.now() + (tk ? '&token=' + encodeURIComponent(tk) : ''), { cache:'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || 'get 실패');
@@ -323,10 +325,12 @@ const api = {
   /* CORS 프리플라이트가 없도록 Content-Type: text/plain POST 로 보낸다.
      GET 쿼리스트링은 URL 길이 제한(수천 자 → HTTP 400)에 걸려 긴 글이 저장되지 않는다. */
   async post(body){
+    const tk = apiToken();
+    const payload = tk ? Object.assign({ token: tk }, body) : body;
     const r = await fetch(this.base, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(body),
+      body: JSON.stringify(payload),
       cache: 'no-store',
     });
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -343,8 +347,10 @@ const api = {
     } catch (e){
       // 구 배포(GET 전용)응답이 와도 짧은 값은 살린다 — 긴 값은 잘리므로 GET 으로 보내지 않는다
       if (raw.length > 1000) throw e;
+      const tk = apiToken();
       const u = this.base + '?op=patch&path=' + encodeURIComponent(path) +
-                '&v=' + encodeURIComponent(raw) + '&_=' + Date.now();
+                '&v=' + encodeURIComponent(raw) + '&_=' + Date.now() +
+                (tk ? '&token=' + encodeURIComponent(tk) : '');
       const r = await fetch(u, { cache:'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
@@ -365,6 +371,8 @@ const api = {
       mimeType: file.type || 'application/octet-stream',
       data,
     };
+    const tk = apiToken();
+    if (tk) payload.token = tk;
     const r = await fetch(this.base, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -430,7 +438,17 @@ async function pollOnce(){
       saveLocal();
       emitAll();
     }
-  } catch (e){ /* 다음 주기에 재시도 */ }
+  } catch (e){
+    if (String((e && e.message) || '').indexOf('unauthorized') >= 0) authWarn();
+    /* 다음 주기에 다시 시도 */
+  }
+}
+let lastAuthWarn = 0;
+function authWarn(){
+  const t = Date.now();
+  if (t - lastAuthWarn < 60000) return;
+  lastAuthWarn = t;
+  toast('저장소가 토큰을 요구해요 · ⚙️ 연결 설정에서 공유 토큰을 넣어 주세요');
 }
 /* 상태가 커지면(긴 글 여러 개) 모바일 데이터를 아끼도록 주기를 늘린다 */
 let lastPayload = 0;
@@ -557,6 +575,10 @@ function normApi(u){
   let s = (u || '').trim();
   if (!s) return '';
   return s.replace(/\/+$/, '');
+}
+/* 공유 토큰 — 저장소가 토큰을 요구할 때만 쓰이고, 없으면 예전처럼 동작합니다 */
+function apiToken(){
+  return (localStorage.getItem(TK_KEY) || '').trim();
 }
 
 function setStatus(kind, text){
@@ -1443,13 +1465,19 @@ function openSetupModal(){
       </div>
 
       <div class="field">
+        <label>공유 토큰 (저장소가 요구할 때)</label>
+        <input id="apiTokenInput" type="text" value="${esc(apiToken())}" placeholder="비워 두어도 되는 경우가 많아요" autocomplete="off" />
+        <span class="hint">은찬 님과 같은 값을 넣어야 실시간 연결이 돼요. 값은 이 기기에만 저장됩니다.</span>
+      </div>
+
+      <div class="field">
         <label>Firebase databaseURL (고급 · 선택)</label>
         <input id="dbUrlInput" type="url" value="${esc(currentFb)}" placeholder="https://프로젝트-default-rtdb.firebaseio.com" />
         <span class="hint">적혀 있으면 Apps Script 대신 Firebase를 씁니다.</span>
       </div>
 
       <div class="hint" style="margin-bottom:6px"><b>비서(🥒오이·🥕당근·🎃호박·🫑피망)용 명령</b> — 주소만 바꿔서 그대로 쓰면 돼요</div>
-      <div class="code-block"># 전체 읽기
+      <div class="code-block"># 전체 읽기 (토큰을 켠 저장소라면 끝에 &token=$TOKEN 을 붙입니다)
 curl -sL "${base}?op=get"
 
 # 한 항목 쓰기 (PATCH) — 긴 글도 잘리지 않게 POST 본문으로 (권장)
@@ -1479,7 +1507,8 @@ curl -sL "https://drive.google.com/uc?export=download&id=파일ID"</div>
       받은 <code>downloadUrl</code> 을 <code>curl -sL</code> 로 그대로 열면 원본 내용을 읽을 수 있어요.</div>`,
     foot: live
       ? `<button class="btn-soft" data-x="close" type="button">닫기</button>
-         <button class="btn-soft btn-danger" data-x="off" type="button">연결 해제(데모)</button>`
+         <button class="btn-soft btn-danger" data-x="off" type="button">연결 해제(데모)</button>
+         <button class="btn-primary" data-x="save" type="button">저장</button>`
       : `<button class="btn-soft" data-x="close" type="button">닫기</button>
          <button class="btn-primary" data-x="save" type="button">저장하고 연결</button>`,
     onMount(){
@@ -1490,6 +1519,8 @@ curl -sL "https://drive.google.com/uc?export=download&id=파일ID"</div>
         const fbVal  = normUrl($('#dbUrlInput').value);
         if (apiVal && !/^https:\/\//.test(apiVal)){ toast('주소는 https:// 로 시작해야 해요'); return; }
         if (fbVal && !isValidDbUrl(fbVal)){ toast('Firebase 주소 형식이 아니에요'); return; }
+        const tkEl = $('#apiTokenInput');
+        localStorage.setItem(TK_KEY, tkEl ? tkEl.value.trim() : apiToken());
         localStorage.setItem(API_KEY, apiVal);
         localStorage.setItem(DB_URL_KEY, fbVal);
         closeModal();
