@@ -22,7 +22,7 @@ const ROOMS = [
   { id:'command', name:'지휘실', emoji:'🎯', tab:'agents', desc:'비서가 하루 계획을 잡는 대표 책상',
     x:54, y:20.5, slots:[[45,28.5],[58.5,30]] },
   { id:'work', name:'작업실', emoji:'💻', tab:'tasks', desc:'작업 카드를 굴리는 책상 자리',
-    x:50, y:49.5, slots:[[37,56.5],[52,62],[66,54]] },
+    x:50, y:49.5, slots:[[37,56.5],[52,62],[66,54],[44,67]] },
   { id:'lounge', name:'라운지', emoji:'☕', tab:'memos', desc:'잠깐 쉬어가는 소파 자리',
     x:61, y:75, slots:[[72,66],[82,71]] },
 ];
@@ -35,10 +35,11 @@ const ROLES = [
   { name:'당근', emoji:'🥕', kind:'oi2' },
   { name:'호박', emoji:'🎃', kind:'hobak' },
   { name:'피망', emoji:'🫑', kind:'pimang' },
+  { name:'단무지', emoji:'🫜', kind:'danmuji' },
 ];
 
 /* 비서 종류별 정렬 순서 (숫자가 작을수록 앞) */
-const KIND_ORDER = { oi:0, oi2:1, hobak:2, pimang:3, agent:4 };
+const KIND_ORDER = { oi:0, oi2:1, hobak:2, pimang:3, danmuji:4, agent:5 };
 const AI_NAMES = ROLES.filter(r=>r.kind !== 'user').map(r=>r.name);
 
 /* ------------------------------------------------------------
@@ -52,10 +53,11 @@ const ROLE_ALIASES = [
   { keys:['당근','오이2','oi2'],                  name:'당근', emoji:'🥕', kind:'oi2' },
   { keys:['호박','hobak'],                       name:'호박', emoji:'🎃', kind:'hobak' },
   { keys:['피망','pimang'],                      name:'피망', emoji:'🫑', kind:'pimang' },
+  { keys:['단무지','danmuji','무지'],              name:'단무지', emoji:'🫜', kind:'danmuji' },
 ];
-const KIND_EMOJI = { oi:'🥒', oi2:'🥕', hobak:'🎃', pimang:'🫑', agent:'📝', user:'🧑' };
+const KIND_EMOJI = { oi:'🥒', oi2:'🥕', hobak:'🎃', pimang:'🫑', danmuji:'🫜', agent:'📝', user:'🧑' };
 /* 이모지가 이름표에 직접 들어 있는 경우 */
-const EMOJI_ROLE = { '🥒':'오이', '🥕':'당근', '🎃':'호박', '🫑':'피망', '🙋':'은찬', '🧑':'차니' };
+const EMOJI_ROLE = { '🥒':'오이', '🥕':'당근', '🎃':'호박', '🫑':'피망', '🫜':'단무지', '🙋':'은찬', '🧑':'차니' };
 
 /* 소문자·공백·이모지·문장부호를 걷어낸 비교용 키 */
 function normRole(s){
@@ -119,6 +121,7 @@ const SEED = {
     oi2:  { name:'당근', owner:'차니', kind:'oi2', emoji:'🥕', room:'작업실', doing:'자료 조사 중', online:true, updatedAt:''  },
     hobak:  { name:'호박', owner:'공용', kind:'hobak',  emoji:'🎃', role:'순찰·감시', room:'지휘실', doing:'새 자리 · 연결 대기', online:true, updatedAt:'' },
     pimang: { name:'피망', owner:'공용', kind:'pimang', emoji:'🫑', role:'수집·조사', room:'작업실', doing:'새 자리 · 연결 대기', online:true, updatedAt:'' },
+    danmuji: { name:'단무지', owner:'은찬', kind:'danmuji', emoji:'🫜', role:'네이버 블로그 · 쿠팡파트너스 전담', room:'작업실', doing:'새 자리 · 블로그 인계 대기', online:true, updatedAt:'' },
     w1:   { name:'서기 에이전트', owner:'공용', kind:'agent', emoji:'📝', room:'작업실', doing:'문서 정리 대기', online:true, updatedAt:'' },
     w2:   { name:'리서치 에이전트', owner:'공용', kind:'agent', emoji:'🔎', room:'라운지', doing:'충전 중', online:false, updatedAt:'' },
   },
@@ -133,6 +136,7 @@ const SEED = {
   limits: {
     oi:  { agent:'오이', used:42, total:100, resetAt:'매일 04:00', memo:'무거운 검색은 초기화 직후에' },
     oi2: { agent:'당근', used:0, total:100, resetAt:'매일 04:00', memo:'' },
+    danmuji: { agent:'단무지', used:0, total:100, resetAt:'매일 04:00', memo:'' },
   },
   memos: {
     n1: { title:'우리 둘 규칙', body:'· 급한 일은 회의실에 남기기\n· 작업 카드는 담당자 꼭 넣기', updatedAt:'' },
@@ -1476,7 +1480,7 @@ function openSetupModal(){
         <span class="hint">적혀 있으면 Apps Script 대신 Firebase를 씁니다.</span>
       </div>
 
-      <div class="hint" style="margin-bottom:6px"><b>비서(🥒오이·🥕당근·🎃호박·🫑피망)용 명령</b> — 주소만 바꿔서 그대로 쓰면 돼요</div>
+      <div class="hint" style="margin-bottom:6px"><b>비서(🥒오이·🥕당근·🎃호박·🫑피망·🫜단무지)용 명령</b> — 주소만 바꿔서 그대로 쓰면 돼요</div>
       <div class="code-block"># 전체 읽기 (토큰을 켠 저장소라면 끝에 &token=$TOKEN 을 붙입니다)
 curl -sL "${base}?op=get"
 
@@ -1768,7 +1772,7 @@ function wireStaticUI(){
         · 메시지는 두 사람 화면에 바로 나타납니다.<br/>
         · 입력창에서 <b>Enter·Shift+Enter 는 줄바꿈</b>, <b>Ctrl/⌘+Enter 는 전송</b>이에요. 길게 써도 입력창이 늘어나고, 글 길이 제한은 없습니다.<br/>
         · <b>📎 버튼</b>으로 사진·PDF·문서(5MB 이하)를 함께 보낼 수 있어요. 파일은 은찬 님 Drive 의 「pickle-office-files」 폴더에 올라가고, 말풍선 카드에서 열기·다운로드가 돼요.<br/>
-        · 🥒오이·🥕당근·🎃호박·🫑피망은 첨부의 <code>downloadUrl</code> 로 파일 내용을 직접 읽을 수 있습니다.<br/>
+        · 🥒오이·🥕당근·🎃호박·🫑피망·🫜단무지는 첨부의 <code>downloadUrl</code> 로 파일 내용을 직접 읽을 수 있습니다.<br/>
         · 지우고 싶은 메시지는 말풍선에 마우스를 올리면 나오는 ✕를 누르세요.</p>`,
       foot:`<button class="btn-primary" data-x="ok" type="button">알겠어요</button>`,
       onMount(){ $('[data-x="ok"]').onclick = closeModal; }

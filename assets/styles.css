@@ -293,6 +293,7 @@ b{font-weight:700}
 .char-body.oi2{background:radial-gradient(circle at 34% 28%, #FFC9B1, #E8835D)}
 .char-body.hobak{background:radial-gradient(circle at 34% 28%, #FFE0A3, #DE9425)}
 .char-body.pimang{background:radial-gradient(circle at 34% 28%, #D6EFB8, #67A94A)}
+.char-body.danmuji{background:radial-gradient(circle at 34% 28%, #FFF7B3, #E0C33A)}
 .char-body.agent{background:radial-gradient(circle at 34% 28%, #D9CDF3, var(--lilac))}
 .char-dot{
   position:absolute;right:-2px;bottom:-2px;width:12px;height:12px;border-radius:50%;
@@ -407,6 +408,8 @@ b{font-weight:700}
 .av-오이2,.av-당근{background:radial-gradient(circle at 34% 28%,#FFC9B1,#E8835D)}
 .av-호박{background:radial-gradient(circle at 34% 28%,#FFE0A3,#DE9425)}
 .av-피망{background:radial-gradient(circle at 34% 28%,#D6EFB8,#67A94A)}
+.av-단무지{background:radial-gradient(circle at 34% 28%,#FFF7B3,#E0C33A)}
+.av-danmuji{background:radial-gradient(circle at 34% 28%,#FFF7B3,#E0C33A)}
 .av-user{background:linear-gradient(160deg,#8EA0D9,#6F82C4)}
 .av-agent{background:radial-gradient(circle at 34% 28%,#D9CDF3,var(--lilac))}
 .av-default{background:linear-gradient(160deg,#D9CBB8,#BFA98F)}
@@ -600,6 +603,7 @@ body.kb-open .composer-hint{display:none}
 .asg.오이2,.asg.당근{background:#FDEDE6;color:#A9552F}
 .asg.호박{background:#FBF1DD;color:#95621A}
 .asg.피망{background:#EDF7E3;color:#3E7030}
+.asg.단무지{background:#FCF8D8;color:#8A6C10}
 .asg.은찬{background:#EBEEFA;color:#4A5AA8}
 .asg.차니{background:#FBEAF0;color:#A44A6B}
 .tcard-actions{margin-left:auto;display:flex;gap:4px}
@@ -634,6 +638,7 @@ body.kb-open .composer-hint{display:none}
 .ac-av.oi2{background:radial-gradient(circle at 34% 28%,#FFC9B1,#E8835D)}
 .ac-av.hobak{background:radial-gradient(circle at 34% 28%,#FFE0A3,#DE9425)}
 .ac-av.pimang{background:radial-gradient(circle at 34% 28%,#D6EFB8,#67A94A)}
+.ac-av.danmuji{background:radial-gradient(circle at 34% 28%,#FFF7B3,#E0C33A)}
 .ac-av.agent{background:radial-gradient(circle at 34% 28%,#D9CDF3,var(--lilac))}
 .ac-who{min-width:0}
 .ac-name{font-size:15px;font-weight:900;letter-spacing:-.2px}
@@ -657,6 +662,7 @@ body.kb-open .composer-hint{display:none}
 .ac-role.oi2{background:#FDEDE6;color:#A9552F}
 .ac-role.hobak{background:#FBF1DD;color:#95621A}
 .ac-role.pimang{background:#EDF7E3;color:#3E7030}
+.ac-role.danmuji{background:#FCF8D8;color:#8A6C10}
 .ac-role.agent{background:#F3E9DB;color:#6B5443}
 .ac-actions{display:flex;gap:6px;margin-top:2px}
 .mini-btn{
